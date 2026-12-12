@@ -85,6 +85,23 @@ assert.equal(lookups, ROWS + 1, 'an appended row rescans')
 assert.equal(grown.offsets[ROWS], rebuilt.total, 'the appended row starts at the previous total')
 assert.equal(grown.total, rebuilt.total + FALLBACK, 'the appended row adds its height')
 
+// The eviction contract. MessageList keeps a bounded height cache and drops the
+// oldest entry when it fills up; the helper trusts the version pair, so a
+// dropped height that does NOT bump the generation would leave the previous
+// sums in place — the geometry the user sees after Ctrl+O or a width change.
+// The case pins both halves: eviction alone serves the old scan (this is the
+// contract every mutation site in MessageList upholds by bumping), and the bump
+// that follows it makes the new geometry appear.
+heights.delete(4)
+lookups = 0
+const evictedOnly = rowOffsets(grown, longer, counted, 2, 2)
+assert.equal(evictedOnly, grown, 'the helper trusts the versions: eviction alone is invisible to it')
+assert.equal(lookups, 0, 'an eviction without a new generation reads no height')
+lookups = 0
+const evictedAndBumped = rowOffsets(grown, longer, counted, 3, 2)
+assert.equal(lookups, ROWS + 1, 'an eviction with a new generation rescans')
+assert.equal(evictedAndBumped.total, grown.total - (HEIGHT + 2) + FALLBACK, 'the evicted height falls back to the estimate')
+
 console.log(
   `referenceLookups=${referenceLookups} first=${firstLookups} unchanged=${unchangedLookups} ` +
   `remeasured=${remeasuredLookups} total=${grown.total}`,

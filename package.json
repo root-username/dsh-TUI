@@ -236,7 +236,7 @@
     "verify:plan-exit-restore": "node scripts/verify-plan-exit-restore.mjs",
     "verify:shift-tab-mode": "node scripts/verify-shift-tab-mode.mjs",
     "verify:live-session": "node --import tsx/esm scripts/verify-live-session.ts",
-    "verify:drift-selfheal": "node --import tsx/esm scripts/verify-drift-source-repair.mjs && node --import tsx/esm scripts/verify-drift-selfheal-resume.ts && node scripts/verify-drift-selfheal-gate.mjs",
+    "verify:drift-selfheal": "node --import tsx/esm scripts/verify-drift-source-repair.mjs && node --import tsx/esm scripts/verify-drift-repair-clean.tsx && node --import tsx/esm scripts/verify-drift-selfheal-resume.ts && node scripts/verify-drift-selfheal-gate.mjs",
     "sync:profile": "node scripts/sync-profile.mjs",
     "sync:profile:check": "node scripts/sync-profile.mjs --check",
     "verify:sync-profile": "node scripts/verify-sync-profile.mjs",
