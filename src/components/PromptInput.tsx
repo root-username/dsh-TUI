@@ -634,6 +634,15 @@ export interface PromptInputProps {
   /** Filled with the live controller each render (see PromptController). */
   controllerRef?: React.RefObject<PromptController | null>
   /**
+   * Called with the text of a send that takes effect on the turn in progress,
+   * right before it reaches the channel. A skip marker in the prompt (`//`,
+   * `/ss`, `/simple`, `/?`) silences the Stop hooks on its own; the owner arms
+   * the `/hs` token here so the footer chip says why the turn went unchecked.
+   * The plain queue is left out on purpose: its message belongs to the NEXT
+   * turn, and a token armed now would clear with this one.
+   */
+  onModelSend?(text: string): void
+  /**
    * The staged image the caret is on — at a token's start, where the whole
    * token inverts — or undefined once it leaves; reported whenever that changes (`'caret'`),
    * and again on every click on a token (`'click'`, even when unchanged) so
@@ -710,6 +719,7 @@ export function PromptInput({
   backgroundAgentsNeedingInput,
   controllerRef,
   onCaretImage,
+  onModelSend,
   caretPreviewOpen = false,
   onDismissCaretPreview,
   now = Date.now,
@@ -1966,6 +1976,7 @@ export function PromptInput({
     const images = imageRefsFor(trimmed)
     if (shellImagesUnsupported(trimmed, images)) return
     rememberHistory(trimmed, images)
+    onModelSend?.(trimmed)
     try {
       channel.submit(trimmed, images)
     } catch (error) {
@@ -1992,6 +2003,7 @@ export function PromptInput({
     if (!trimmed) return
     const images = imageRefsFor(trimmed)
     rememberHistory(trimmed, images)
+    onModelSend?.(trimmed)
     try {
       // A steer is heard at the next step boundary: when a foreground call
       // holds the turn, that boundary can be a whole command away. The

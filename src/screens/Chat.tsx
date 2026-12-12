@@ -59,7 +59,7 @@ import { useBackendChannels } from './chat/useBackendChannels.js'
 import { backendModeStatus as modeStatus, backendPermissionCommand, parseMcpCommand } from './chat/backendCommands.js'
 import { PermissionStore, type PermissionPanelSource } from '../channel/permissions.js'
 import { goalStatusLines, parseGoalCommand } from '../channel/goal-command.js'
-import { clearHandoffSkip, readHandoffSkip, writeHandoffSkip, type HandoffSkipMode } from '../handoffSkip.js'
+import { clearHandoffSkip, handoffSkipTrigger, readHandoffSkip, writeHandoffSkip, type HandoffSkipMode } from '../handoffSkip.js'
 import { AskUserQuestionPanel } from '../components/questions/AskUserQuestionPanel.js'
 import { ApprovalPanel } from '../components/approvals/ApprovalPanel.js'
 import { ExtensionDialog } from '../components/ExtensionDialog.js'
@@ -777,6 +777,22 @@ export function Chat({
     clearHandoffSkip(hsSessionId)
     setHandoffSkip('off')
   }, [channel.working, handoffSkip, hsSessionId])
+  /**
+   * A prompt carrying `//`, `/ss`, `/simple` or `/?` asks the Stop hooks for
+   * the same silence `/hs` arms. The hooks honour it either way; arming the
+   * token here is what makes it VISIBLE — the footer chip that `/hs` sets and
+   * a toast naming the marker — instead of a turn that simply never got
+   * checked. Model-bound submits only: a local command opens no turn, and a
+   * `once` token armed for one would silence the NEXT Stop instead of its own.
+   */
+  const armHandoffSkipFor = (text: string): void => {
+    if (handoffSkip !== 'off') return
+    const trigger = handoffSkipTrigger(text)
+    if (trigger === undefined) return
+    if (!writeHandoffSkip(hsSessionId, 'once')) return
+    setHandoffSkip('once')
+    channel.notify(t('hs-armed-trigger', { trigger }), { color: 'warning', timeoutMs: 4000 })
+  }
   const [handle, setHandle] = React.useState<ScrollBoxHandle | null>(null)
   /**
    * Conversation timeline snapshot (reported by MessageList): one entry
@@ -2434,6 +2450,7 @@ export function Chat({
         if (!controller) return
         const text = controller.append('').trim()
         if (text === '' || refusedAtStartup(undefined)) return
+        armHandoffSkipFor(text)
         channel.submit(text)
         controller.clear()
         channel.notify(
@@ -3040,6 +3057,7 @@ export function Chat({
     // 没有草稿要交，一句"已放进输入框"的 toast 反而是假的。
     launchpadSubmittedRef.current = true
     setLaunchpadOpen(false)
+    armHandoffSkipFor(text)
     channel.submit(text, images)
   }
 
@@ -7577,6 +7595,7 @@ export function Chat({
           }
           controllerRef={promptControllerRef}
           onCaretImage={handleCaretImage}
+          onModelSend={armHandoffSkipFor}
           caretPreviewOpen={peekPreview !== null}
           onDismissCaretPreview={dismissPeek}
         />

@@ -14,13 +14,16 @@
  */
 process.env.FORCE_COLOR = '3'
 process.env.DSH_TUI_LANG = 'en'
-import { mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
 
 // The module reads `homedir()` at import time, so the fake home must own the
 // environment before any src import: the real ~/.claude/.state must never see
-// this run.
+// this run. The real home is kept for the one thing that must stay real — the
+// Stop-hook helper this contract shares its rules with.
+const realHome = process.env.HOME ?? ''
 const fakeHome = mkdtempSync(join(tmpdir(), 'verify-handoff-skip-'))
 process.env.HOME = fakeHome
 process.env.USERPROFILE = fakeHome
@@ -229,6 +232,89 @@ check(
   `${otherToasts} / mode=${readHandoffSkip(SID)} (was ${modeBeforeOther}) / submits=${other.submits.length}`,
 )
 await other.unmount()
+
+// ── 4. a skip marker arms the same token `/hs` does ─────────────────────
+//
+// The hooks silence the Stop on these markers whether the TUI notices or not;
+// what this part pins is the OTHER half — the one `/hs` exists for: a muted
+// turn must not look like a silent one. The table is the hooks' own case list.
+const { handoffSkipTrigger } = await import('../src/handoffSkip.js')
+const markers: readonly (readonly [string, string | undefined])[] = [
+  ['сделай //', '// tail'],
+  ['релиз выпущен и применен? //', '// tail'],
+  ['* * //', '// tail'],
+  ['//', '// alone'],
+  ['  //  ', '// alone'],
+  ['/ss', '/ss'],
+  [' /ss ', '/ss'],
+  ['/ss что с PR?', '/ss'],
+  ['/simple', '/simple'],
+  ['/simple ответ в тред', '/simple'],
+  ['что с PR? /simple', '/simple'],
+  ['перескажи\n/simple', '/simple'],
+  ['/? guard', '/?'],
+  ['x /?', '/?'],
+  ['', undefined],
+  ['x//', undefined],
+  ['// хвост', undefined],
+  ['///', undefined],
+  ['x //\n', undefined],
+  ['/ssh-keygen', undefined],
+  ['сделай /ss', undefined],
+  ['x /ss', undefined],
+  ['/sss', undefined],
+  ['a/simple', undefined],
+  ['/simple.', undefined],
+  ['проверь тест', undefined],
+]
+for (const [text, want] of markers) {
+  const got = handoffSkipTrigger(text)
+  check(`4 marker ${JSON.stringify(text)} → ${want ?? 'checked'}`, got === want, `got ${got ?? 'undefined'}`)
+}
+
+// Cross-language parity: the four rules live in bash (the hooks) and here (the
+// chip). A machine without the helper skips this instead of failing — the TUI
+// ships alone, the contract is what is being proven.
+const helper = realHome === '' ? '' : join(realHome, '.claude', 'hooks', '_stop-optout.sh')
+if (helper !== '' && existsSync(helper)) {
+  for (const [text, want] of markers) {
+    const rc = spawnSync('bash', ['-c', '. "$1" && stop_optout "$2"', '_', helper, text], { stdio: 'ignore' }).status
+    check(`4 the hook helper agrees on ${JSON.stringify(text)}`, (rc === 0) === (want !== undefined), `rc=${rc}`)
+  }
+} else {
+  console.log(`SKIP  4 the Stop-hook helper is not on this machine (${helper || 'HOME unset'})`)
+}
+
+// And the whole point, over a real Chat: a `//` prompt is sent unchanged and
+// the footer says why this turn goes unchecked.
+// The earlier sections arm this same chat id through `/hs`, so the token has to
+// go before the marker case can mean anything — otherwise the chip below would
+// be the leftover of part 3, not the work of the prompt.
+clearHandoffSkip(SID)
+const marked = await mountChat()
+check('4 no chip before a marked prompt', !marked.screen().includes('⏸'), marked.screen().slice(-300))
+await marked.typeLine('релиз выпущен и применен? //')
+await marked.enter()
+// Snapshotted here: a toast lives four seconds and the chip assertion below
+// waits for a render, which is enough for a slow box to age it out.
+const armedToasts = marked.channel.notifications.map(item => item.text)
+check(
+  '4 a "//" prompt shows the one-shot chip instead of skipping silently',
+  await settled(() => marked.screen().includes('⏸ hs¹')),
+  marked.screen().slice(-300),
+)
+check(
+  '4 the marker stays in the text the model receives',
+  marked.submits.length === 1 && marked.submits[0]?.input.text === 'релиз выпущен и применен? //',
+  JSON.stringify(marked.submits.map(item => item.input.text)),
+)
+check(
+  '4 the toast names the marker that armed it',
+  armedToasts.some(text => text.includes('//')),
+  JSON.stringify(armedToasts),
+)
+clearHandoffSkip(SID)
+await marked.unmount()
 
 console.log(`\nverify-handoff-skip ${failures === 0 ? 'OK' : 'FAILED'} (${passed} passed, ${failures} failed)`)
 process.exit(failures === 0 ? 0 : 1)

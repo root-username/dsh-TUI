@@ -19,6 +19,21 @@ import { join } from 'node:path'
 
 export type HandoffSkipMode = 'off' | 'once' | 'on'
 
+/**
+ * The prompt suffix that silences a Stop ping, named by the rule it hit.
+ *
+ * `//`, `/ss`, `/simple` and `/?` are the owner's levers, and the hooks honour
+ * them on their own (`~/.claude/hooks/_stop-optout.sh`, its package copy and
+ * `stop-dispatch.py`, kept in step by a parity test). The TUI repeats the four
+ * rules for one reason only: a silenced turn that looks like a silent one is
+ * the complaint `/hs` was built to answer, so the footer chip and a toast name
+ * the lever instead of leaving the user guessing. The hooks still decide.
+ *
+ * The order below is the hooks' order, so the name shows the rule that fired
+ * rather than the first one that would have.
+ */
+export type HandoffSkipTrigger = '// tail' | '// alone' | '/ss' | '/simple' | '/?'
+
 export const HANDOFF_SKIP_DIR = join(homedir(), '.claude', '.state', 'hs-mode')
 /** A one-shot token outlives a turn by orders of magnitude, never a day. */
 export const ONCE_TTL_SEC = 2 * 60 * 60
@@ -71,4 +86,24 @@ export function clearHandoffSkip(sessionId: string | undefined, dir: string = HA
   if (path === undefined) return
   // A missing file is the goal: the caller is clearing, not probing.
   rmSync(path, { force: true })
+}
+
+/**
+ * Which lever, if any, the prompt pulls. Mirrors the hook rules one for one,
+ * including their order and their refusal to treat a trailing newline as the
+ * end of the text: `"x //\n"` is a prompt about `//`, not a request for silence.
+ */
+export function handoffSkipTrigger(text: string): HandoffSkipTrigger | undefined {
+  if (text === '') return undefined
+  // " //" strictly last, preceded by a non-blank character.
+  if (/\S \/\/$/u.test(text)) return '// tail'
+  const lead = text.replace(/^\s+/u, '')
+  // Bare //, with any blanks around it.
+  if (lead.replace(/\s+$/u, '') === '//') return '// alone'
+  if (/^\/ss(?:\s|$)/u.test(lead)) return '/ss'
+  for (const token of text.split(/\s+/u)) {
+    if (token === '/simple') return '/simple'
+    if (token === '/?') return '/?'
+  }
+  return undefined
 }

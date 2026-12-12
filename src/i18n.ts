@@ -1263,6 +1263,7 @@ const dict = {
   'goal-phase-complete': { zh: '已完成', en: 'complete' },
   'goal-backend-none': { zh: '当前没有目标', en: 'No goal is set' },
   'hs-armed': { en: 'Controller check skipped for this step' },
+  'hs-armed-trigger': { en: 'Skip marker {{trigger}} in your prompt — controller check skipped for this step' },
   'hs-on': { en: 'All stop pings are off in this chat (restore with /hs --off)' },
   'hs-off': { en: 'Stop pings are back on' },
   'hs-already-on': { en: 'Stop pings are already off (restore with /hs --off)' },
