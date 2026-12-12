@@ -56,6 +56,10 @@ if (options.bump !== undefined && !['patch', 'minor', 'major'].includes(options.
 
 const root = options.root ?? fileURLToPath(new URL('../', import.meta.url))
 const manifestPath = join(root, 'package.json')
+// The first-party feed pins this package at the version it publishes
+// (verify-plugin-feed). A bump that leaves the pin behind fails the very
+// publication it prepares, so the feed moves with the manifest.
+const feedPath = join(root, 'tui-profile', 'feed', 'first-party.json')
 
 function git(...args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
@@ -152,7 +156,7 @@ console.log(`remote: ${REMOTE}, tag ${tagOnRemote ? 'exists' : 'absent'}`)
 console.log(`npm: ${targetVersion} ${versionPublished ? 'already published' : 'not published'}${highestPublished === undefined ? '' : `, highest published ${highestPublished}`}`)
 
 const plan = []
-if (options.bump !== undefined) plan.push(`git add package.json && git commit -m "chore(release): bumped the version to ${targetVersion}"`)
+if (options.bump !== undefined) plan.push(`git add package.json tui-profile/feed/first-party.json && git commit -m "chore(release): bumped the version to ${targetVersion}"`)
 plan.push(`git push ${REMOTE} main`)
 plan.push(`git tag -a ${tag} -m ${tag} && git push ${REMOTE} ${tag}`)
 
@@ -222,8 +226,11 @@ if (options.dryRun) {
 
 if (options.bump !== undefined) {
   const source = readFileSync(manifestPath, 'utf8')
-  writeFileSync(manifestPath, source.replace(/"version":\s*"[^"]+"/, `"version": "${targetVersion}"`))
-  git('add', 'package.json')
+  writeFileSync(manifestPath, source.replace(/("version":\s*)"[^"]+"/, `$1"${targetVersion}"`))
+  const feed = readFileSync(feedPath, 'utf8')
+  const own = new RegExp(`("name":\\s*"${manifest.name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}"[^}]*?"version":\\s*)"[^"]+"`, 'u')
+  writeFileSync(feedPath, feed.replace(own, `$1"${targetVersion}"`))
+  git('add', 'package.json', 'tui-profile/feed/first-party.json')
   git('commit', '-m', `chore(release): bumped the version to ${targetVersion}`)
 }
 git('push', REMOTE, 'main')
