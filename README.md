@@ -9,41 +9,28 @@
   <img alt="Public beta" src="https://img.shields.io/badge/status-public%20beta-7da1de?style=flat-square">
 </p>
 
+<p align="center">
+  <a href="docs/README.en.md">Docs</a> · <a href="docs/interaction.en.md">Keys and commands</a> · <a href="https://github.com/mkdir-username/dsh-TUI/releases">Releases</a> · <a href="LOCAL-FORK-NOTES.md">Fork notes</a>
+</p>
+
 # dsh-TUI — a community fork
 
-dsh-TUI is a terminal UI for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
-It brings a pixel whale, streaming thinking, live work state, a context bar and a TPS
-gauge, plus sessions you can fork, rewind and background. It draws Markdown, tool
-cards, images, Mermaid diagrams and LaTeX math, and it drives the DSH, Claude and
-Codex backends behind the same keys. Zero core changes: it consumes only DSH's
+dsh-TUI is a chat terminal UI for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
+It brings a pixel whale, streaming thinking, live work state, a context bar and a
+TPS gauge, a resizable side panel and split diff cards, plus sessions you can
+fork, rewind and background. It draws Markdown, tool cards, images, Mermaid
+diagrams and LaTeX math, ships two theme families, and drives the DSH, Claude and
+Codex kernels behind the same keys. Zero core changes: it consumes only DSH's
 public exports, and an uninstall leaves no patches behind.
 
 This repository is a community fork of
 [ccch1mneyyy/dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI), published as
 `@mkdir-username/dsh-tui`. It tracks upstream `v0.20.2` on the DSH `0.2.2-rc.5`
-line and carries the changes listed under [This fork](#this-fork) on top. The fork
+line and carries the changes listed under [This fork](#this-fork) on top; upstream
+`v0.21.1` is not merged yet — see [Known limitations](#known-limitations). The fork
 has its own version line, npm release, installers and
 [issue tracker](https://github.com/mkdir-username/dsh-TUI/issues); upstream keeps
 its own.
-
-## Install
-
-```sh
-# Install the official CLI and pnpm
-npm install -g @deepseek-ai/dsh pnpm
-
-# Add this fork to a fresh dsh-tui profile
-dsh plugin --profile dsh-tui add @mkdir-username/dsh-tui
-dsh --profile dsh-tui
-```
-
-`/update` inside the TUI moves the profile to the newest fork release and can
-restart in place. Details, the global-install variant and the profile layout are
-in [Getting started](docs/getting-started.en.md).
-
-The profile is still named `dsh-tui` and the binaries are still `dsh-tui` and
-`dst`, so this package replaces an upstream install instead of living beside it:
-do not add both packages to the same profile.
 
 ## This fork
 
@@ -83,8 +70,9 @@ do not add both packages to the same profile.
 - **`/hs`.** Skips the DSH end-of-turn controller check: bare `/hs` for this step,
   `/hs --on` for the rest of the chat, `/hs --off` to restore. A `⏸ hs` chip in
   the status line shows the state.
-- **Less chrome.** No goal row in the chat footer (the todo panel carries the
-  objective and its rounds), no star prompt, TPS on by default.
+- **Less chrome.** No star prompt or usage counter, and TPS is on by default;
+  `Ctrl+Q` folds the goal and todo footer while a turn runs and hides or restores
+  it when idle.
 
 <details>
 <summary>Full change list — what differs from upstream</summary>
@@ -117,10 +105,7 @@ do not add both packages to the same profile.
   step, `on` has no expiry and silences all stop pings except the turn-end recall
   until `/hs --off`. Another kernel answers with a notice instead of writing a
   file no check will read.
-- **The chat footer has no goal row.** Objective, phase and rounds live in the
-  `todo` side panel with full wrapping; a bare `/goal` prints the status block.
-  The status line keeps a compact phase chip.
-- **Star mechanics removed.** No `/star`, no `Alt+S`, no star prompt or usage
+- **The star mechanics are gone.** No `/star`, no `Alt+S`, no star prompt or usage
   counter; the login-bonus coupon card stays as `WhaleCouponPrompt`.
 - **TPS on by default.** The chip draws `▕████▏ 42 tps` during a reply and holds
   the last measurement between turns.
@@ -140,13 +125,18 @@ is [`docs/references.en.md`](docs/references.en.md).
 
 </details>
 
-## Quick start
+## Quick Start
+
+Node `^22.19 || >=24` and pnpm ≥11; `npm install -g @deepseek-ai/dsh pnpm` brings
+the official CLI. Sign in after startup with `/auth` or `/provider`, or export
+`DEEPSEEK_API_KEY`; `/update` aligns the TUI and the engine as one set.
 
 Three ways in. The first one installs published releases of this fork; the other
 two run this tree.
 
 **From npm.** Installs the released `@mkdir-username/dsh-tui` into a `dsh-tui`
-profile (the launcher creates and initializes it; pnpm is required).
+profile (the launcher creates and initializes it; pnpm is required), and `/update`
+moves that profile to the newest fork release.
 
 ```sh
 npm install -g @deepseek-ai/dsh pnpm
@@ -179,6 +169,11 @@ pnpm install
 
 Afterwards `dsh-tui` and `dsh --profile dsh-tui` are the same launcher. The
 repo's `install.sh` runs the profile step and checks the required commands.
+
+The profile is still named `dsh-tui` and the binaries are still `dsh-tui` and
+`dst`, so this package replaces an upstream install instead of living beside it:
+do not add both packages to the same profile. The Windows one-click installer,
+`/update`, restart and safe mode are covered in the block below.
 
 <details>
 <summary>Windows installer, updates, restart, safe mode</summary>
@@ -334,6 +329,18 @@ single-writer protection.
   the same keys; plugin panels, slash commands and extensions for browser
   interaction and computer use.
 
+<h3 align="center">Split workspace, side-by-side diffs and live panels</h3>
+
+<p align="center">Streaming thinking, split diff cards, a resizable side panel with seven built-in panels — jobs, agents, info, trajectory, workspace, btw and companion — plus plugin panels, a clickable turn rail, a segmented context bar and a live TPS gauge.</p>
+
+<h3 align="center">One terminal UI, three kernels</h3>
+
+<p align="center">Switch between <strong>DSH</strong>, <strong>Claude</strong> and <strong>Codex</strong> with <code>/kernel</code>, each with its own brand theme and companion; import existing histories read-only with <code>dsh-tui migrate</code>.</p>
+
+<h3 align="center">Two theme families, Mist Blue and Sakura Pink</h3>
+
+<p align="center"><code>/theme</code> opens a picker with a live preview: a light, a dark and a 16-color ANSI theme per family, <code>auto</code> follows the terminal background, and JSON files under <code>~/.dsh-tui/themes/</code> add your own.</p>
+
 <details>
 <summary>Editor and terminal integrations</summary>
 
@@ -425,13 +432,53 @@ limits in source order.
 
 </details>
 
+## Quick Reference
+
+| Entry | Purpose |
+| --- | --- |
+| `dsh-tui` / `dst` · `dst -p "task"` | Launch the TUI · headless automation CLI ([Automation CLI](docs/cli.en.md)) |
+| `dsh-tui update` · `doctor` · `safe` | One-shot aligned upgrade · pre-flight checks · diagnostics and rescue |
+| `dsh-tui migrate [agent]` | Read-only import from Claude Code, Codex, OMP, zcode or Grok Build |
+| `/model` `/kernel` `/resume` `/team` `/settings` | Model and effort · switch kernel · session manager · Agent Teams · settings |
+| `Ctrl+B` · `⌘/` · `Ctrl+O` · `Ctrl+R` · `Esc Esc` · `?` | Park a waiting call · side panel · expanded transcript · prompt-history search · rewind · all shortcuts |
+
+Full command list, Mermaid and LaTeX rendering, Kitty images, notifications and
+mouse controls: [Interaction and commands](docs/interaction.en.md) ·
+[User guide](docs/user-guide.en.md).
+
+## Plugin Ecosystem
+
+Install and manage extensions inside the TUI — panels, slash commands, status-line
+widgets and whole backends:
+
+```sh
+/plugin install /path/to/repo
+/plugin install https://github.com/exam/ple.git
+/plugin install @scope/package@1.2.3
+```
+
+These are examples, never candidates: `Tab` leaves the draft as typed and `Enter`
+runs your line. The community directory is
+[dsh-tui-ecosystem](https://github.com/dsh-tui-ecosystem), with a
+[plugin template](https://github.com/dsh-tui-ecosystem/plugin-template); seams and
+API notes are in [Plugin development](docs/plugins.en.md), admission rules in
+[admission and development](tui-profile/docs/plugin-admission-and-development.md).
+Install lifecycle, the first-party feed, grants and the self-disable gate:
+[Configuration and permissions](#configuration-and-permissions).
+
 ## Using it
 
 **Keys.** `Enter` send · `Tab` complete · `Ctrl+Enter` send without stopping the
-turn · `Alt+Up` recall the last message · `Esc` close local layers before
-interrupting · double-`Esc` rewind on empty idle input · `Ctrl+B` park a waiting
-call · `⌘/` side panel · `Ctrl+O` details · `Ctrl+R` history · `Ctrl+V` paste ·
-`Ctrl+Shift+E` fullscreen draft editor · `?` shortcuts · `←` session manager.
+turn · `Alt+Up` pull the last message back into the draft · `Esc` close local
+layers before interrupting · double-`Esc` rewind on empty idle input · `Ctrl+B` park
+a waiting call · `⌘/` side panel (`Ctrl+/` off macOS) · `Ctrl+O` expanded
+transcript · `Ctrl+T` trajectory · `Ctrl+A` subagent dashboard · `Ctrl+P` loaded
+context · `Ctrl+R` prompt-history search · `Ctrl+E` show all messages · `Ctrl+Q`
+fold the goal and todo footer · `Ctrl+K` fold the question panel · `Alt+Z` zoom the
+panel · `Ctrl+G` draft in `$VISUAL`/`$EDITOR` · `Ctrl+Shift+E` fullscreen draft
+editor · `Ctrl+Z` word-level draft undo · `Ctrl+V` paste · `Ctrl+L` redraw ·
+`Alt+R` continue the last session on the launchpad · `?` shortcuts · `←` session
+manager. Every combo is remappable under `/settings` → `Shortcuts`.
 
 **Mouse (fullscreen).** Drag to select and copy, double or triple click a word or
 line, click tool cards, timeline ticks and `[Image #N]` previews. Inline mode uses
@@ -748,11 +795,12 @@ event loop cannot guarantee in-process cleanup.
 
 ## Goals, todos and compaction
 
-**No goal row in the footer.** The objective, its phase and its rounds live in the
-`todo` side panel, which wraps long text to the panel width. A bare `/goal` prints
-the full status — objective, phase, rounds or budget, available commands — as a
-transcript block in the `/plugins` shape; inline mode and narrow terminals read a
-long objective there.
+**Goals and todos ride the footer.** The objective, its phase and its rounds stay
+in the goal and todo footer under the transcript, wrapped to the terminal width,
+and the status line keeps a compact phase chip. A bare `/goal` prints the full
+status — objective, phase, rounds or budget, available commands — as a transcript
+block in the `/plugins` shape; inline mode and narrow terminals read a long
+objective there.
 
 **Hiding is display only.** `Ctrl+Q` folds todos while working and hides or
 restores the idle goal/todo footer; clicking the todo header also hides it while
@@ -795,7 +843,7 @@ the compaction continues on the plan written so far.
 **Side panel.** `/panel` splits the chat with a panel column once the terminal is
 wide enough; `⌘/` (`Ctrl+/` off macOS) runs the three-state toggle — closed →
 open and focus → chat focus → closed. The background key never opens it (see
-"Waiting is never work"). Drag the divider to resize. All eight built-in panels and
+"Waiting is never work"). Drag the divider to resize. All seven built-in panels and
 later-registered plugin panels are enabled by default (`sidePanel.panels: '*'`);
 untick a row in `/settings` for an explicit list. The header shows each inactive
 panel's symbol — hover for the name. Narrow terminals and inline mode keep
@@ -1349,6 +1397,10 @@ persistence locations: [Architecture and limitations](docs/architecture.en.md).
   usage; unlisted models show tokens only. **The platform bill is authoritative.**
 - **A background session lives in this process** and stops when the TUI exits;
   its logs survive.
+- **Upstream `v0.21` is not merged.** The task timeline panel, the interactive
+  plugins panel and the DSH `0.3.0` kernel line exist upstream only; this fork still
+  validates against DSH `0.2.2-rc.5` and keeps its own seven built-in panels. See
+  [Development](#development) for how upstream reaches this tree.
 
 <details>
 <summary>Full limitations list</summary>
@@ -1541,12 +1593,13 @@ arguments and an unrelated process; a Linux run skips native acceptance.
 
 ## Documentation
 
-- **Start** — [Getting started](docs/getting-started.en.md) · [VS Code](docs/vscode.en.md)
-- **Use** — [Keys and commands](docs/interaction.en.md) · [User guide](docs/user-guide.en.md) · [Themes](docs/themes.en.md)
-- **Configure** — [Configuration](docs/configuration.en.md)
-- **Internals** — [Architecture and limitations](docs/architecture.en.md) · [Session mounting](docs/session-mount-runtime.en.md)
-- **Plugins** — [Admission and development](tui-profile/docs/plugin-admission-and-development.md) · [Seams](docs/plugins.en.md)
-- **Contribute** — [Contributing](docs/contributing.en.md) · [Roadmap](docs/roadmap.en.md) · [Community](docs/community-management.en.md)
+| Topic | Guides |
+| --- | --- |
+| Get started | [Getting started](docs/getting-started.en.md) · [VS Code](docs/vscode.en.md) · [Session migration](docs/migrate.en.md) |
+| Use and customize | [User guide](docs/user-guide.en.md) · [Keys and commands](docs/interaction.en.md) · [Configuration](docs/configuration.en.md) · [Themes](docs/themes.en.md) |
+| Kernels and CLI | [Claude backend](docs/claude-backend.en.md) · [Codex backend](docs/codex-backend.en.md) · [Automation CLI](docs/cli.en.md) · [Session API for agents](docs/agent-session-api.en.md) |
+| Internals and contribute | [Architecture and limitations](docs/architecture.en.md) · [Session mounting](docs/session-mount-runtime.en.md) · [Contributing](docs/contributing.en.md) · [Roadmap](docs/roadmap.en.md) |
+| Plugins | [Plugin development](docs/plugins.en.md) · [Admission and development](tui-profile/docs/plugin-admission-and-development.md) · [Community](docs/community-management.en.md) |
 
 Everything: [docs/README.en.md](docs/README.en.md).
 
