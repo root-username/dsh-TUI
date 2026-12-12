@@ -254,9 +254,14 @@ async function once(rep) {
   let silentTailMs = 0
   let quitEchoed = false
   let exited = exit !== undefined
+  // `readyMs` stops at the prompt's first paint, which is the frame's job, not the
+  // session's: the echoed keystrokes prove the input line actually accepted them.
+  // Kept beside `readyMs` so a caller can tell "drawn" from "typable".
+  let acceptedInputMs = null
   if (adoptedOk && wizardClosed && promptOk) {
     child.write('/quit')
     quitEchoed = await waitUntil(() => screen().includes('/quit'), 5000)
+    if (quitEchoed) acceptedInputMs = Math.round(performance.now() - startedAt)
     if (quitEchoed) {
       child.write('\r')
       exited = await waitExit(20_000)
@@ -279,6 +284,7 @@ async function once(rep) {
     firstPaintMs: Math.round(firstByte),
     adoptMs,
     readyMs,
+    acceptedInputMs,
     lastOutputMs,
     exitMs: toExit,
     bytes,
@@ -319,8 +325,12 @@ const quartile = (values, q) => {
   const sorted = [...values].sort((a, b) => a - b)
   return sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * q))]
 }
-for (const key of ['firstPaintMs', 'adoptMs', 'readyMs', 'exitMs']) {
-  const values = results.map(r => r[key])
+for (const key of ['firstPaintMs', 'adoptMs', 'readyMs', 'acceptedInputMs', 'exitMs']) {
+  const values = results.map(r => r[key]).filter(value => value !== null)
+  if (values.length === 0) {
+    console.log(`${key.padEnd(13)} (no accepted rep)`)
+    continue
+  }
   console.log(`${key.padEnd(13)} p50=${quartile(values, 0.5)} p95=${quartile(values, 0.95)} min=${Math.min(...values)} max=${Math.max(...values)}`)
 }
 const bad = results.filter(r => r.exitCode !== 0 || !r.accepted)
