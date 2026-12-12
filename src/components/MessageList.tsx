@@ -9,6 +9,12 @@ import { normalizeIdePath } from '../dsh-adapter/ide-channel.js'
 import type { TranscriptImage } from '../dsh-adapter/transcript-images.js'
 import type { DOMElement } from '../ink/dom.js'
 import { rowOffsets, type RowOffsetsScan } from '../screens/rowOffsets.js'
+import {
+  buildTurnRail,
+  isTurnRow,
+  turnRailTurns,
+  type TurnRailState,
+} from '../screens/timelineTurns.js'
 import { Divider } from './design-system/Divider.js'
 import { UserPromptMessage } from './messages/UserPromptMessage.js'
 import { TeamMessageBubble } from './messages/TeamMessageBubble.js'
@@ -93,12 +99,6 @@ const NOOP_TOGGLE_STREAM_VIEW = (_rowId: number): void => {}
 // replayed history paints complete); once created, a cursor keeps revealing
 // until it catches up — settling mid-reveal must not snap (that is the
 // "non-streaming delivery becomes a smooth flow" contract).
-
-/** A row that opens a turn on the rail and the pinned header: a user row,
- *  but not an Agent Teams peer message (never the human's prompt). */
-function isTurnRow(row: ChatRow): boolean {
-  return row.kind === 'user' && row.label !== 'team-message'
-}
 
 /** The sender a team-message row shows (empty when the event named none);
  *  undefined for every other row, which renders as the human's prompt. */
@@ -1352,67 +1352,55 @@ export function MessageList({
   let pinnedTurnIndex: number | null = null
   let upTurnIndex: number | null = null
   let downTurnIndex: number | null = null
-  const timelineMemoRef = React.useRef<{ key: string; turns: TimelineTurn[] } | null>(null)
+  const turnRailRef = React.useRef<TurnRailState | null>(null)
   {
-    // Split into (a) a GEOMETRY-memoized turns list and (b) a per-frame
+    // Split into (a) a STRUCTURE-memoized turns list and (b) a per-frame
     // allocation-free target scan. Before the split this block rebuilt on
     // EVERY scroll tick: an 800-object turns array, an 800-entry
     // measuredTops Map, and the report effect's turns.map().join('|')
     // signature — several hundred KB of churn per second of scrolling on a
     // tool-heavy session.
     //
-    // (a) turns/tops/folded change ONLY when geometry changes: row heights
-    // (heightsVersion — bumped at every heightsRef mutation), the visible
-    // window's content (visGen — bumped when the visibleRows cache
-    // rebuilds), the measured header base, or the rows array growing. Key
-    // on those and the language used by image-only previews.
-    const memo = timelineMemoRef.current
-    const memoKey = `${visGenRef.current}:${heightsVersionRef.current}:${base}:${rows.length}:${columns}:${lang}`
-    if (memo === null || memo.key !== memoKey) {
+    // (a) The list — which turns exist, their order, previews and which of
+    // them sit inside the window — follows the row list (rows.length), a
+    // touched turn row (visGen: bumped when the visibleRows cache rebuilds and
+    // when a delta rewrites a turn row in place), the width and the language
+    // of image-only previews. It does NOT follow the heights: an active stream
+    // re-measures its growing row every commit and bumps heightsVersion, and a
+    // walk keyed on it visited every row per commit (isTurnRow alone 0.93 ms a
+    // frame on 12k rows) to recompute tops for the window's handful of turns.
+    // Tops are the only part geometry moves, so they are applied per frame.
+    let rail = turnRailRef.current
+    const railKey = `${visGenRef.current}:${rows.length}:${columns}:${lang}`
+    if (rail === null || rail.key !== railKey) {
       const previewCache = previewCacheRef.current
       if (previewCache.size > 2000) previewCache.clear()
-      // Measured tops for turns INSIDE the fold window (user rows are never
-      // filtered by the thinking toggle, so a user row absent from
-      // visibleRows is exactly a folded one).
-      const measuredTops = new Map<number, number>()
-      for (let i = 0; i < visibleRows.length; i++) {
-        const row = visibleRows[i]!
-        if (!isTurnRow(row)) continue
-        measuredTops.set(row.id, base + offsets[i]! + (margins.get(row.id) === true ? 1 : 0))
-      }
-      // Walk ALL rows (not the fold window): the rail must cover the whole
-      // conversation — a tool-heavy session packs 300 rows into a handful
-      // of turns, and window-only turns made the rail show "2-3 nodes".
-      // Folded turns carry folded:true + top:-1; their tops are unknown
-      // until revealed (they are all ABOVE the viewport, so active/down
-      // over measured turns is unaffected; ▲ may name a folded turn — its
-      // click goes through the reveal path, not scrollTo).
-      const turns: TimelineTurn[] = []
-      for (const row of rows) {
-        if (!isTurnRow(row)) continue
-        let cached = previewCache.get(row.id)
-        const imageCount = row.images?.length ?? 0
-        if (cached === undefined || cached.len !== row.text.length || cached.imageCount !== imageCount || cached.lang !== lang) {
-          cached = {
-            len: row.text.length,
-            imageCount,
-            lang,
-            preview: row.text === '' && imageCount > 0
-              ? t('transcript-image-message', { count: imageCount })
-              : clipPreview(row.text),
-          }
-          previewCache.set(row.id, cached)
-        }
-        const textTop = measuredTops.get(row.id)
-        if (textTop !== undefined) {
-          turns.push({ id: row.id, top: textTop, preview: cached.preview })
-        } else {
-          turns.push({ id: row.id, top: -1, preview: cached.preview, folded: true })
-        }
-      }
-      timelineMemoRef.current = { key: memoKey, turns }
+      // Row id → position in the painted window: a turn inside it has a
+      // measured top; a turn above the fold keeps -1 and reveals on click.
+      const windowIndexById = new Map<number, number>()
+      for (let i = 0; i < visibleRows.length; i++) windowIndexById.set(visibleRows[i]!.id, i)
+      rail = buildTurnRail({
+        key: railKey,
+        rows,
+        windowIndexById,
+        previewOf: (row) => {
+          const imageCount = row.images?.length ?? 0
+          const cached = previewCache.get(row.id)
+          if (
+            cached !== undefined && cached.len === row.text.length &&
+            cached.imageCount === imageCount && cached.lang === lang
+          ) return cached.preview
+          const preview = row.text === '' && imageCount > 0
+            ? t('transcript-image-message', { count: imageCount })
+            : clipPreview(row.text)
+          previewCache.set(row.id, { len: row.text.length, imageCount, lang, preview })
+          return preview
+        },
+      })
+      turnRailRef.current = rail
     }
-    timelineTurns = timelineMemoRef.current!.turns
+    timelineTurns = turnRailTurns(rail, (entry) =>
+      base + offsets[entry.windowIndex]! + (margins.get(entry.id) === true ? 1 : 0))
     // (b) per-frame target scan — pure integer comparisons over the
     // memoized list; viewTop is projected (scrollTop + pending) so
     // boundary crossings register during wheel bursts, not one drain

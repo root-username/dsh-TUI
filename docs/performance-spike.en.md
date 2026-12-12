@@ -113,12 +113,21 @@ fast path served the previous text for it. Rows are now rearranged in one place
 (`src/channel/rows.ts`), and the gate scans the sources so a structural edit
 cannot slip in without the marker.
 
-What the frame still pays per row is **not** in that table: a streaming reply
+What the frame still paid per row was **not** in that table: a streaming reply
 grew the frame from 8.0 ms at 3001 rows to 15.4 ms at 12001 (0.82 ms per 1000
-rows, 1.6× the scenario the gate measures), and the profile puts `isTurnRow` at
-0.93 ms per frame — the turn rail's memo rebuilds on every measured height
-change, which a growing row produces on every chunk. That is the open item, not
-the small passes above.
+rows, 1.6× the scenario the gate measures), and the profile put `isTurnRow` at
+0.93 ms per frame. The cause was the turn rail: it walks the whole transcript to
+list its turns and previews, and its memo key carried the geometry version — a
+growing row is re-measured on every chunk, so the walk ran per commit only to
+recompute tops for the few turns inside the window. The list now follows the
+structure (a touched turn row, the row count, the window's membership, the width
+and the language) and the tops are derived per frame from the window's prefix
+sums. `verify-timeline-turns` counts the walks — 12001 row visits on a rebuild,
+**0** on a geometry-only frame — and fails if the key follows the heights again.
+Wall, two runs per size on this host: 8.0 → **7.0** ms at 3001 rows and 15.4 →
+**11.2 / 13.8** ms at 12001, so the growth term fell from about 0.82 to 0.47–0.76
+per 1000 rows. Directional only: the spread between two runs of the same size is
+as wide as the remaining gap, and the counter, not the clock, is the proof.
 
 ## Memory
 
@@ -216,6 +225,7 @@ node scripts/verify-memory-slope.mjs        # peak RSS slope
 node --import tsx/esm scripts/verify-read-view-delta-cost.ts  # snapshot reuse and composition
 node --import tsx/esm scripts/verify-row-offsets.ts           # window geometry, height lookups
 node --import tsx/esm scripts/verify-last-user-row.ts         # frame scan cost, counted
+node --import tsx/esm scripts/verify-timeline-turns.ts        # rail walk, counted; key contract
 node --import tsx/esm scripts/verify-resume-composition.ts    # one read per resume
 pnpm verify:drift-selfheal                  # healer: clean log untouched, drift repaired
 node scripts/perf-resume-pty.mjs --reps 5   # real PTY resume, readiness certified

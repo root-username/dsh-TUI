@@ -745,6 +745,12 @@ const GROUPS = {
     // it may skip that only while the heights and the window are the same
     // versions. The reference loop this helper replaced is counted beside it.
     ["verify-row-offsets", ['node', '--import', 'tsx/esm', 'scripts/verify-row-offsets.ts']],
+    // The turn rail walks the whole transcript to list its turns and previews.
+    // An active stream re-measures its growing row every commit, so a walk keyed
+    // on the heights ran per commit; it now follows the structure and re-derives
+    // only the window's tops. Row visits are counted, and the wiring half fails
+    // if MessageList keys the rail on heights again.
+    ["verify-timeline-turns", ['node', '--import', 'tsx/esm', 'scripts/verify-timeline-turns.ts']],
     // Memory across transcript sizes: the frame gate above cannot see the rows
     // themselves. Peak RSS is sampled by the gate from outside the reproducer so
     // the frame's own cpu/frame number keeps its meaning; the slope sits in the
