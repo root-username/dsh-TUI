@@ -29,12 +29,12 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/mkdir-username/dsh-TUI.git"
+    "url": "https://github.com/root-username/dsh-TUI.git"
   },
   "bugs": {
-    "url": "https://github.com/mkdir-username/dsh-TUI/issues"
+    "url": "https://github.com/root-username/dsh-TUI/issues"
   },
-  "homepage": "https://github.com/mkdir-username/dsh-TUI#readme",
+  "homepage": "https://github.com/root-username/dsh-TUI#readme",
   "packageManager": "pnpm@11.21.0",
   "publishConfig": {
     "access": "public"
