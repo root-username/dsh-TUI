@@ -19,7 +19,7 @@
  * core alone: every action is backed by a capability, the core, or explicitly
  * unavailable.
  */
-import { markChannelReadDirty } from '../../../adapter/channel/read-view.js'
+import { appendRowTo, clearRows } from '../../../channel/rows.js'
 import type { AgentCapabilities } from '../../../adapter/ports/channel-capabilities.js'
 import type { AgentIdentity, AgentMessageSubmitInput, AgentMessageSubmitResult } from '../../../adapter/ports/channel-view.js'
 import type { OAuthSetupHost } from '../../../adapter/ports/channel-settings.js'
@@ -830,8 +830,7 @@ export function createCoreChannel(
    * backend made.
    */
   const resetConversation = (event: { readonly trigger: string }): void => {
-    state.rows.length = 0
-    markChannelReadDirty(state.rows)
+    clearRows(state.rows)
     rowIds.value = 0
     feed.resetProjection()
     extension.dropRows?.()
@@ -860,9 +859,8 @@ export function createCoreChannel(
       : event.trigger === 'plan_mode_exit' ? 'conversation-reset-plan'
         : event.trigger === 'fresh_session' ? 'conversation-reset-fresh'
           : 'conversation-reset'
-    state.rows.push({ id: rowIds.value++, kind: 'notice', text: t(key) })
-    state.emit()
-  }
+    appendRowTo(state.rows, { id: rowIds.value++, kind: 'notice', text: t(key) })
+    state.emit()  }
 
   /** `!!` commands on their way to the session (`/new` waits them out). */
   const shellInputs = { started: 0, inFlight: 0 }
@@ -978,8 +976,8 @@ export function createCoreChannel(
       // row of its own so a long reason cannot crowd it out.
       const reason = (error instanceof Error ? error.message : String(error)).split('\n')[0]
       state.startupFailure = reason
-      state.rows.push({ id: rowIds.value++, kind: 'notice', text: t('startup-open-failed', { backend, err: reason }) })
-      state.rows.push({ id: rowIds.value++, kind: 'notice', text: error instanceof StartupOpenError ? error.hint : t('startup-open-failed-hint') })
+      appendRowTo(state.rows, { id: rowIds.value++, kind: 'notice', text: t('startup-open-failed', { backend, err: reason }) })
+      appendRowTo(state.rows, { id: rowIds.value++, kind: 'notice', text: error instanceof StartupOpenError ? error.hint : t('startup-open-failed-hint') })
       if (inputActions.holdInputs(startupInputs.splice(0)) === 0) state.emit()
     }
     void binding.prepare(adoption, async () => {

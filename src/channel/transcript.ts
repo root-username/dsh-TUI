@@ -1,6 +1,9 @@
 /** Backend-neutral transcript limits and text helpers shared by the projector,
  *  the fold pass and the local-output paths. */
 
+import type { ChatRow } from '../adapter/ports/channel-view.js'
+import { removeRowRange } from './rows.js'
+
 export const ARGS_PREVIEW_LIMIT = 160
 
 export const RESULT_PREVIEW_LIMIT = 240
@@ -51,6 +54,8 @@ export function trimLocalRows(rows: { kind: string }[], nextLines: number): void
     let end = i + 1
     while (rows[end]?.kind === 'local-output') end++
     count -= end - i
-    rows.splice(i, end - i)
+    // The card list is a renderer snapshot's container too: rows that leave it
+    // leave no mark behind, so the composition counter carries the news.
+    removeRowRange(rows as ChatRow[], i, end - i)
   }
 }

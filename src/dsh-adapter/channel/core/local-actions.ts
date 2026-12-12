@@ -7,7 +7,7 @@
  */
 import type { ServiceLookup } from '../channel-host.js'
 import { randomUUID } from 'node:crypto'
-import { markChannelReadDirty } from '../../../adapter/channel/read-view.js'
+import { appendRowTo, clearRows } from '../../../channel/rows.js'
 import { writeActivityFrames } from '../../../activityPrefs.js'
 import { isPresetName, normalizeActivityPreset } from '../../../components/activityFrames.js'
 import { t } from '../../../i18n.js'
@@ -67,14 +67,13 @@ export function createCoreLocalActions(ctx: ServiceLookup, deps: {
     },
 
     clear(): void {
-      state.rows.length = 0
-      markChannelReadDirty(state.rows)
+      clearRows(state.rows)
       rowIds.value = 0
       deps.resetProjection()
       deps.dropRows()
       state.activeToolCount = 0
       state.responseChars = 0
-      state.rows.push({ id: rowIds.value++, kind: 'notice', text: t('session-cleared') })
+      appendRowTo(state.rows, { id: rowIds.value++, kind: 'notice', text: t('session-cleared') })
       state.emit()
     },
 
@@ -86,9 +85,8 @@ export function createCoreLocalActions(ctx: ServiceLookup, deps: {
       // Local reports cannot be restored from backend history. Retain whole
       // recent blocks within the existing row budget, without folding facts.
       trimLocalRows(state.rows, lines.length + 1)
-      markChannelReadDirty(state.rows)
-      state.rows.push({ id: rowIds.value++, kind: 'local', text: title })
-      for (const line of lines) state.rows.push({ id: rowIds.value++, kind: 'local-output', text: render(line, limit) })
+      appendRowTo(state.rows, { id: rowIds.value++, kind: 'local', text: title })
+      for (const line of lines) appendRowTo(state.rows, { id: rowIds.value++, kind: 'local-output', text: render(line, limit) })
       state.emit()
     },
 
@@ -116,7 +114,7 @@ export function createCoreLocalActions(ctx: ServiceLookup, deps: {
     const current = (): boolean => owner.current() && binding.isCurrent(capture)
     const cwd = sessionWorkingDirectory(state)
     const target = deps.workspace.describe(cwd)
-    state.rows.push({ id: rowIds.value++, kind: 'local', text: command, executionTarget: target.kind === 'local' ? target.badge : `${target.badge} · ${target.label}` })
+    appendRowTo(state.rows, { id: rowIds.value++, kind: 'local', text: command, executionTarget: target.kind === 'local' ? target.badge : `${target.badge} · ${target.label}` })
     state.emit()
     const executor = await deps.workspace.commandShell(cwd) ?? ctx.get('shell') as ForegroundShell | undefined
     if (!current()) return
@@ -132,7 +130,7 @@ export function createCoreLocalActions(ctx: ServiceLookup, deps: {
       output = error instanceof Error ? error.message : String(error)
     }
     if (!current()) return
-    state.rows.push({ id: rowIds.value++, kind: 'local-output', text: preview(output, LOCAL_OUTPUT_LIMIT) })
+    appendRowTo(state.rows, { id: rowIds.value++, kind: 'local-output', text: preview(output, LOCAL_OUTPUT_LIMIT) })
     state.emit()
     if (includeInContext) {
       // This runs detached (`void runLocalCommand`): a session that closed

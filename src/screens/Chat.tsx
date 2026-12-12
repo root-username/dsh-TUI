@@ -11,6 +11,7 @@ import { resolveBrand, setActiveBrand } from '../branding.js'
 import { hasPath } from '../dsh-adapter/settingsEditor.js'
 import { planReload, type ReloadKind } from '../reload.js'
 import { lastUserRowId as scanLastUserRowId, type LastUserRowScan } from './lastUserRow.js'
+import { channelCompositionRevision } from '../adapter/channel/read-view.js'
 import { AlternateScreen, Box, Image, Text, InputCaret, useInput, useApp, useStdin, ScrollBox, type Key, type ScrollBoxHandle, useTheme, useTerminalSize } from '../ui.js'
 import * as tuiKit from '../ui.js'
 import { usePageInset } from '../components/PageMargin.js'
@@ -1615,7 +1616,9 @@ export function Chat({
   // transcript for one id made every frame pay for the session's length.
   const lastUserScanRef = React.useRef<LastUserRowScan | undefined>(undefined)
   const lastUserRowId = React.useMemo(() => {
-    const scan = scanLastUserRowId(channel.rows, lastUserScanRef.current)
+    // The composition counter is read, not depended on: it only matters when
+    // the snapshot itself changed, and that is what re-runs this memo.
+    const scan = scanLastUserRowId(channel.rows, lastUserScanRef.current, channelCompositionRevision())
     lastUserScanRef.current = scan
     return scan.id
   }, [channel.rows, channel.rows.length])

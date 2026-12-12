@@ -29,6 +29,7 @@
  * subagents (100) and jobs (40), the job output tail (30 lines).
  */
 import { markChannelReadDirty } from '../adapter/channel/read-view.js'
+import { appendRowTo } from './rows.js'
 import type { ChannelUi } from '../adapter/ports/channel-ui.js'
 import type {
   AgentMessageView, BackgroundJobOutputLine, BackgroundJobState, BackgroundJobStatus, ChatRow, JobRow, SubagentOutputKind,
@@ -236,7 +237,7 @@ export function createActivityProjection(getState: () => ActivityState, deps: Ac
       if (!isLiveSubagent(entry.state.status)) return publishSubagents()
       row = { id: deps.rowIds.value++, kind: 'subagent', text: entry.state.description, subagent: undefined }
       entry.row = row
-      getState().rows.push(row)
+      appendRowTo(getState().rows, row)
     }
     row.subagent = subagentView(entry.state)
     row.text = entry.state.description
@@ -584,7 +585,7 @@ export function createActivityProjection(getState: () => ActivityState, deps: Ac
       if (!isLiveJob(entry.state.status)) return publishJobs()
       row = { id: deps.rowIds.value++, kind: 'job', text: entry.state.label, job: undefined }
       entry.row = row
-      getState().rows.push(row)
+      appendRowTo(getState().rows, row)
     }
     row.job = jobView(entry.state)
     row.text = entry.state.label

@@ -17,6 +17,7 @@ import stripAnsi from 'strip-ansi'
 import type { ChannelUi } from '../adapter/ports/channel-ui.js'
 import type { BackgroundJobState, ChatRow, SelectionAttachment, TodoPanelItem, ToolCallView, TurnOutcome, TurnUsageSummary } from '../adapter/ports/channel-view.js'
 import { markChannelReadDirty } from '../adapter/channel/read-view.js'
+import { appendRowTo, insertRowAt, removeRowAt } from './rows.js'
 import type { AgentEvent, AgentEventMeta, AgentEventOf, ContentBlockView, GoalSnapshot, ImageRef, UsageDelta } from '../agent/events.js'
 import { t } from '../i18n.js'
 import { describeOperation } from '../jobOperation.js'
@@ -283,13 +284,10 @@ export function createChannelProjection(state: ProjectionState, deps: ChannelPro
   let keyedNoticeRow: { readonly key: string; readonly row: ChatRow } | undefined
   /** The live toast of each notice key (a repeat replaces it). */
   const keyedToasts = new Map<string, () => void>()
-  const appendRow = (row: ChatRow): void => { state.rows.push(row); markChannelReadDirty(state.rows) }
+  const appendRow = (row: ChatRow): void => { appendRowTo(state.rows, row) }
   const removeRow = (row: ChatRow): void => {
     const index = state.rows.indexOf(row)
-    if (index !== -1) {
-      state.rows.splice(index, 1)
-      markChannelReadDirty(state.rows)
-    }
+    if (index !== -1) removeRowAt(state.rows, index)
     if (streaming === row) streaming = undefined
     if (reasoning === row) reasoning = undefined
     if (lastReasoningRow?.row === row) lastReasoningRow = undefined
@@ -709,7 +707,7 @@ export function createChannelProjection(state: ProjectionState, deps: ChannelPro
       const textRow = assistantRowsByStep.get(stepKey(event.turn as number, event.step as number))
       const textIndex = textRow === undefined ? -1 : state.rows.indexOf(textRow)
       if (textIndex === -1) appendRow(rebuilt)
-      else { state.rows.splice(textIndex, 0, rebuilt); markChannelReadDirty(state.rows) }
+      else insertRowAt(state.rows, textIndex, rebuilt)
     }
     // Reasoning/tool-only steps emit no text: creating an assistant row
     // anyway leaves an empty `●` bullet in the transcript. A pre-existing

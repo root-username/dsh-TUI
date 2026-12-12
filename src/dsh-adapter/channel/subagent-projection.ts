@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Agent, AssistantStreamFrame } from '@deepseek-ai/dsh-agent'
 import { markChannelReadDirty } from '../../adapter/channel/read-view.js'
+import { appendRowTo } from '../../channel/rows.js'
 import { agentMessageFailureOf, agentMessageTextOf, agentRelaySourceOf, foldAgentMessage } from '../../agent/messages.js'
 import { SubagentActivityStore, type SubagentState } from '../subagents.js'
 import type { SubagentTranscriptPage, SubagentTranscriptWindow } from '../../agent/capabilities.js'
@@ -366,7 +367,7 @@ function createSessionSubagentProjection(
       if (!row) {
         row = { id: deps.rowIds.value++, kind: 'subagent', text: sub.description, subagent: undefined }
         rowsByAgentId.set(sub.agentId, row)
-        state.rows.push(row)
+        appendRowTo(state.rows, row)
       }
       const view: SubagentRow = {
         agentId: sub.agentId, runId: sub.runId, description: sub.description,

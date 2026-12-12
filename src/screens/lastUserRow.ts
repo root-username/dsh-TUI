@@ -22,6 +22,10 @@ export interface LastUserRowScan {
   readonly id: number
   /** The id of the last examined row, used to detect a replaced array. */
   readonly anchorId: number | undefined
+  /** The composition counter when this scan was taken: a rearrangement that
+   *  kept the length (a replaced middle row) moves it, and the resume point
+   *  stops being trustworthy without its own witness. */
+  readonly compositionRevision: number
 }
 
 const isUserRow = (row: UserRow): boolean => row.kind === 'user' && row.label !== 'team-message'
@@ -29,17 +33,24 @@ const isUserRow = (row: UserRow): boolean => row.kind === 'user' && row.label !=
 /**
  * @param rows - The live transcript, append-only while a session streams.
  * @param previous - The previous result, or undefined for the first call.
+ * @param compositionRevision - The channel's composition counter (see
+ *   `markChannelCompositionChanged`): rows rearranged without growing the list.
  * @returns The last user row's id plus what to resume from next time.
  */
 export function lastUserRowId(
   rows: readonly UserRow[],
   previous: LastUserRowScan | undefined,
+  compositionRevision: number,
 ): LastUserRowScan {
   let from = 0
   let id = -1
   if (previous !== undefined && rows.length >= previous.scanned) {
     const anchor = previous.scanned > 0 ? rows[previous.scanned - 1] : undefined
-    if (previous.scanned === 0 || anchor?.id === previous.anchorId) {
+    // Resuming is safe when the examined rows are still the same rows: an
+    // append leaves them alone, while a rearrangement that kept the length is
+    // exactly the case the anchor cannot see.
+    const sameRows = previous.compositionRevision === compositionRevision || rows.length > previous.scanned
+    if (sameRows && (previous.scanned === 0 || anchor?.id === previous.anchorId)) {
       from = previous.scanned
       id = previous.id
     }
@@ -49,5 +60,5 @@ export function lastUserRowId(
     if (row !== undefined && isUserRow(row)) id = row.id
   }
   const last = rows.length > 0 ? rows[rows.length - 1] : undefined
-  return { scanned: rows.length, id, anchorId: last?.id }
+  return { scanned: rows.length, id, anchorId: last?.id, compositionRevision }
 }

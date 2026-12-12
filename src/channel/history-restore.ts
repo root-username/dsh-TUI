@@ -15,6 +15,7 @@
  *   every existing row (row ids order "new since" bookkeeping).
  */
 import { markChannelReadDirty } from '../adapter/channel/read-view.js'
+import { prependRows } from './rows.js'
 import type { BackgroundJobState, ChatRow, SubagentState, ToolCallView } from '../adapter/ports/channel-view.js'
 import type { AgentEvent, AgentEventOf } from '../agent/events.js'
 import { isSuppressedPresentation } from '../agent/presentation.js'
@@ -206,7 +207,6 @@ export function prependHistoryRows(rows: ChatRow[], older: readonly ChatRow[]): 
     delete prepended.streaming
     return prepended
   })
-  rows.unshift(...prepared)
-  markChannelReadDirty(rows)
+  prependRows(rows, prepared)
   return prepared.length
 }

@@ -1,5 +1,6 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { markChannelReadDirty } from '../../adapter/channel/read-view.js'
+import { appendRowTo, removeRowAt } from '../../channel/rows.js'
 import { t } from '../../i18n.js'
 import { describeOperation } from '../../jobOperation.js'
 import { BackgroundJobStore, formatJobDuration, type BackgroundJobState, type JobsRuntime } from '../jobs.js'
@@ -78,7 +79,7 @@ export function createJobProjection(
     if (!row) {
       row = { id: deps.rowIds.value++, kind: 'job', text: job.label, job: undefined }
       jobRowsByJobId.set(job.id, row)
-      state.rows.push(row)
+      appendRowTo(state.rows, row)
     }
     row.job = {
       id: job.id,
@@ -109,8 +110,7 @@ export function createJobProjection(
     const rows = getState().rows
     const at = rows.indexOf(row)
     if (at === -1) return
-    rows.splice(at, 1)
-    markChannelReadDirty(rows)
+    removeRowAt(rows, at)
   }
 
   const store = new BackgroundJobStore({

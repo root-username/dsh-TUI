@@ -20,10 +20,34 @@ let nextDirtyRevision = 1
  * anywhere has been touched and a transcript snapshot is provably reusable.
  */
 let nextRowRevision = 1
+/**
+ * Structure counter: bumped only when a container's rows were rearranged. A row
+ * mark says "this row's content moved"; a row that LEFT the list has no mark to
+ * give, and a row that arrived at the same index may have been projected long
+ * ago. Witnesses on the head and tail catch a replaced END of the list, never a
+ * replaced middle, so the counter is what makes reuse provable.
+ */
+let nextCompositionRevision = 1
 
 export function markChannelReadDirty(value: object): void {
   dirtyRevisions.set(value, nextDirtyRevision++)
   if (isTranscriptRow(value)) nextRowRevision += 1
+}
+
+/**
+ * The container's COMPOSITION changed: rows were appended, removed, inserted,
+ * reordered or replaced, which is not the same event as a row's content
+ * changing in place. Kept apart from the row counter so a reader can tell
+ * "nothing moved" from "the transcript was rearranged".
+ */
+export function markChannelCompositionChanged(container: object): void {
+  markChannelReadDirty(container)
+  nextCompositionRevision += 1
+}
+
+/** The composition counter's current value, for callers that cache a scan. */
+export function channelCompositionRevision(): number {
+  return nextCompositionRevision
 }
 
 function isTranscriptRow(value: object): boolean {
@@ -36,8 +60,14 @@ type CopyEntry = {
   readonly dirtyRevision: number
   /** Row-mark counter when this snapshot was taken (see `nextRowRevision`). */
   readonly rowWatermark: number
+  /** Structure counter when this snapshot was taken (see
+   *  `nextCompositionRevision`): a replaced middle row moves this and nothing
+   *  else, so reuse stands on it rather than on the witnesses alone. */
+  readonly compositionRevision: number
   /** The container's witness rows: a rewind replaces rows without marking them,
-   *  and the head/tail identity catches that without visiting the middle. */
+   *  and the head/tail identity catches that without visiting the middle. Rows
+   *  are append-only between rewinds, so a replaced middle is the one shape the
+   *  witnesses cannot see — that is the counter's job. */
   readonly head?: object
   readonly tail?: object
 }
@@ -70,7 +100,7 @@ export function createChannelReadView(check: (mutation: boolean) => void) {
         return copy(output)
       }) as T
       projectedValues.set(result as object, true)
-      copies.set(value, { value: result as object, version, dirtyRevision: 0, rowWatermark: nextRowRevision })
+      copies.set(value, { value: result as object, version, dirtyRevision: 0, rowWatermark: nextRowRevision, compositionRevision: nextCompositionRevision })
       return result
     }
     if (value === null || typeof value !== 'object') return value
@@ -112,10 +142,14 @@ export function createChannelReadView(check: (mutation: boolean) => void) {
       (prior.value as unknown[]).length === value.length
     ) {
       const previous = prior.value as unknown[]
-      // No ROW was marked anywhere since this snapshot, and the container still
-      // starts and ends with the same rows: nothing can have moved.
+      // No ROW was marked anywhere since this snapshot, no row left or arrived,
+      // and the container still starts and ends with the same rows: nothing can
+      // have moved. Witnesses alone are not enough — a replaced MIDDLE row
+      // leaves the ends untouched — so the composition counter has the last
+      // word, and the reducer moves it whenever the list is rearranged.
       if (
         prior.rowWatermark === nextRowRevision &&
+        prior.compositionRevision === nextCompositionRevision &&
         value[0] === prior.head &&
         value[value.length - 1] === prior.tail
       ) return previous as T
@@ -137,7 +171,7 @@ export function createChannelReadView(check: (mutation: boolean) => void) {
       // Proving that no row moved also proves the snapshot is current: the
       // witness is refreshed so the next revision can skip the walk entirely.
       if (next === undefined) {
-        copies.set(value, { ...prior, rowWatermark: nextRowRevision, version })
+        copies.set(value, { ...prior, rowWatermark: nextRowRevision, compositionRevision: nextCompositionRevision, version })
         return previous as T
       }
       const frozenNext = Object.freeze(next)
@@ -147,6 +181,7 @@ export function createChannelReadView(check: (mutation: boolean) => void) {
         version,
         dirtyRevision,
         rowWatermark: nextRowRevision,
+        compositionRevision: nextCompositionRevision,
         head: value[0],
         tail: value[value.length - 1],
       })
@@ -163,7 +198,7 @@ export function createChannelReadView(check: (mutation: boolean) => void) {
       })
       const executable = [...entries].some(([key, entry]) => projectedValues.get(key) === true || projectedValues.get(entry) === true)
       projectedValues.set(view, executable)
-      copies.set(value, { value: view, version, dirtyRevision, rowWatermark: nextRowRevision })
+      copies.set(value, { value: view, version, dirtyRevision, rowWatermark: nextRowRevision, compositionRevision: nextCompositionRevision })
       return view as T
     }
     if (value instanceof Set) {
@@ -176,11 +211,11 @@ export function createChannelReadView(check: (mutation: boolean) => void) {
       })
       const executable = [...entries].some(entry => projectedValues.get(entry) === true)
       projectedValues.set(view, executable)
-      copies.set(value, { value: view, version, dirtyRevision, rowWatermark: nextRowRevision })
+      copies.set(value, { value: view, version, dirtyRevision, rowWatermark: nextRowRevision, compositionRevision: nextCompositionRevision })
       return view as T
     }
     const result = Array.isArray(value) ? [] : Object.create(null)
-    copies.set(value, { value: result, version, dirtyRevision, rowWatermark: nextRowRevision })
+    copies.set(value, { value: result, version, dirtyRevision, rowWatermark: nextRowRevision, compositionRevision: nextCompositionRevision })
     // The executable mark is accumulated while the children are copied: a
     // per-frame `Object.values(result).some(...)` allocated a second array the
     // length of the transcript on every container, in the frame's hot path.
@@ -208,6 +243,7 @@ export function createChannelReadView(check: (mutation: boolean) => void) {
       version,
       dirtyRevision,
       rowWatermark: nextRowRevision,
+      compositionRevision: nextCompositionRevision,
       head: Array.isArray(value) ? value[0] : undefined,
       tail: Array.isArray(value) ? value[value.length - 1] : undefined,
     })

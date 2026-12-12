@@ -1,4 +1,4 @@
-import { markChannelReadDirty } from '../../adapter/channel/read-view.js'
+import { clearRows } from '../../channel/rows.js'
 import type { ChannelState } from './types.js'
 
 export type SessionResetState = Pick<
@@ -47,8 +47,7 @@ export function resetSessionProjection(
 ): void {
   resetProjector()
   rowIds.value = 0
-  state.rows.length = 0
-  markChannelReadDirty(state.rows)
+  clearRows(state.rows)
   resetSubagents()
   resetJobs()
   state.todos = []
