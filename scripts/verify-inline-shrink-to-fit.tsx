@@ -21,6 +21,9 @@
  *
  * Multi-round growth/shrink keeps the original scrollback depth (#1934).
  * An offscreen reset must discard that depth before subsequent sparse edits.
+ * That reset repaints rows the taller frame already left in scrollback, so it
+ * duplicates them by construction (the terminal cannot unscroll); the case
+ * therefore also pins that repainting the same frame again adds no duplicate.
  *
  * Run: node --import tsx/esm scripts/verify-inline-shrink-to-fit.tsx
  */
@@ -52,6 +55,27 @@ const frame = (count: number, tail: string): string[] => [
 ]
 
 const nonBlank = (lines: string[]): string[] => lines.filter(line => line !== '')
+
+const scrollbackOf = (term: { buffer: { active: { baseY: number; getLine: (row: number) => { translateToString: (trim: boolean) => string } | undefined } } }): string[] => {
+  const buffer = term.buffer.active
+  return Array.from(
+    { length: buffer.baseY },
+    (_, row) => (buffer.getLine(row)?.translateToString(true) ?? '').replace(/\s+$/, ''),
+  )
+}
+
+const duplicateStats = (scrollback: string[], viewport: string[]): { distinct: number; extra: number; max: number } => {
+  const counts = new Map<string, number>()
+  for (const line of [...scrollback, ...viewport]) {
+    if (line !== '') counts.set(line, (counts.get(line) ?? 0) + 1)
+  }
+  const repeated = [...counts.values()].filter(count => count > 1)
+  return {
+    distinct: repeated.length,
+    extra: repeated.reduce((sum, count) => sum + count - 1, 0),
+    max: repeated.reduce((max, count) => Math.max(max, count), 0),
+  }
+}
 
 async function runCase(sequence: number[], editAfterReset = false): Promise<void> {
   const target = sequence.at(-1)!
@@ -120,6 +144,17 @@ async function runCase(sequence: number[], editAfterReset = false): Promise<void
   if (editAfterReset) {
     // The 100 -> 50 shrink clears the terminal. Its fresh viewport begins
     // at frame row 8; the earlier anchored pad (13) must no longer hide 8..12.
+    // Before the edit, measure what the reset itself cost: it repaints the frame
+    // tail into a viewport whose rows the taller frame already pushed into
+    // scrollback, so every repainted row duplicates one that is above the fold.
+    // That is structural (a terminal cannot unscroll, and `clearTerminal`
+    // deliberately omits 3J), so the oracle bounds it instead of forbidding it:
+    // one copy per repainted row, no more.
+    const contentRows = Math.min(target, ROWS - 1)
+    const resetCost = duplicateStats(scrollbackOf(term), viewportLines(term, ROWS))
+    check(`${label}: the reset duplicates at most one copy per row`,
+      resetCost.extra > 0 && resetCost.extra <= contentRows - 1,
+      `extra=${resetCost.extra} distinct=${resetCost.distinct} max=${resetCost.max} bound=${contentRows}`)
     const edited = frame(target, 'TAIL-EDIT')
     for (let row = 8; row <= 12; row++) edited[row] = `MUT-${String(row).padStart(2, '0')}`
     setLines(edited)
@@ -131,6 +166,20 @@ async function runCase(sequence: number[], editAfterReset = false): Promise<void
     })
     check(`${label}: reset clears stale scrollback reachability`,
       painted, JSON.stringify(viewport.slice(0, 6)))
+    // One grow/reset cycle: the second reset must cost no more than the first,
+    // i.e. the duplication is one copy per row per reset event and does not
+    // start compounding within a cycle.
+    setLines(frame(100, 'TAIL-CYCLE'))
+    await settle(`${label}: regrown frame painted`, () =>
+      viewportLines(term, ROWS).includes('TAIL-CYCLE'))
+    const grown = duplicateStats(scrollbackOf(term), viewportLines(term, ROWS))
+    setLines(frame(target, 'TAIL-CYCLE-2'))
+    await settle(`${label}: second reset painted`, () =>
+      viewportLines(term, ROWS).includes('TAIL-CYCLE-2'))
+    const cycled = duplicateStats(scrollbackOf(term), viewportLines(term, ROWS))
+    check(`${label}: a second reset costs no more than the first`,
+      cycled.extra - grown.extra <= contentRows - 1 && cycled.max <= 3,
+      `delta=${cycled.extra - grown.extra} max=${cycled.max} bound=${contentRows}`)
     instance.unmount()
     term.dispose()
     return
