@@ -57,7 +57,12 @@ generated notes.
    tree, whether the tag or the version already exists, and the commands `--go`
    would run. It changes nothing.
 4. `pnpm release --go` — commits a bump if one was requested, pushes `main`,
-   then pushes the annotated tag.
+   then pushes the annotated tag. Before the tag exists, a release whose range
+   since the last tag touches the transcript surface (`MessageList`,
+   `TimelineRail`, `screens/timelineTurns`) runs `verify:interaction-budget`
+   and `verify:fold-seek-window` and refuses on failure: the render-scroll CI
+   group only proves them after the tag is pushed, and a widened mount window
+   reaches the user as a frozen transcript rather than as a failing test.
 5. The tag push starts the workflow. Watch it, then confirm the version on the
    registry and the Release on the tag.
 

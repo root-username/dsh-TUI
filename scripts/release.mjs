@@ -204,6 +204,33 @@ if (options.offline === undefined) {
   }
 }
 
+// The transcript surface has a mount-window budget that CI proves only AFTER
+// the tag is pushed — a widened window therefore ships as a frozen UI (0.21.4
+// shipped a rail click that laid out 4500 rows in one commit). When the range
+// since the last tag touches that surface, prove the budget before the tag
+// exists.
+const INTERACTION_SURFACE = [
+  'src/components/MessageList.tsx',
+  'src/components/TimelineRail.tsx',
+  'src/screens/timelineTurns.ts',
+]
+const lastTagged = tryGit('describe', '--tags', '--abbrev=0', 'HEAD')
+if (lastTagged !== undefined) {
+  const touched = (tryGit('diff', '--name-only', `${lastTagged}..HEAD`) ?? '').split('\n')
+  const surfaceHits = touched.filter((path) => INTERACTION_SURFACE.includes(path))
+  if (surfaceHits.length > 0) {
+    for (const gate of ['verify:interaction-budget', 'verify:fold-seek-window']) {
+      try {
+        execFileSync('pnpm', [gate], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] })
+      } catch {
+        refuse([`release: refused — pnpm ${gate} failed on a release that touches the transcript surface`,
+          `release: the range since ${lastTagged} changes ${surfaceHits.join(', ')}`,
+          'release: a widened mount window reaches the user as a frozen transcript, not as a failing test'])
+      }
+    }
+  }
+}
+
 // --- execution --------------------------------------------------------------
 
 console.log('')
