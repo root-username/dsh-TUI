@@ -219,18 +219,23 @@ check('真实收缩前已手动上滚', await settled(() => lastFrame()?.sticky 
 const heightBeforeRemoval = lastFrame()?.scrollHeight ?? 0
 stream.streaming = false
 stream.text = 'SETTLED TAIL'
+const shrinkMark = screens.length
 bump()
 check('真实高度收缩已落帧', await settled(() =>
   (lastFrame()?.scrollHeight ?? heightBeforeRemoval) < heightBeforeRemoval))
 // A shrink frame intentionally freezes once. Change a one-line sibling to
 // produce a subsequent paint at the same content height, even if the rest
 // of the ScrollBox tree is cached and the app would otherwise stay idle.
+// The sibling edit has to land in a LATER frame: when the two coalesce, the
+// frozen frame swallows the change and the tail never reaches the terminal.
+await settled(() => screens.length > shrinkMark)
+const siblingMark = screens.length
 channel.rows.at(-1)!.text += '!'
 bump()
 const converged = await settled(() => {
   const frame = lastFrame()
   return frame !== undefined && frame.scrollHeight < heightBeforeRemoval &&
-    frame.scrollTop <= frame.maxScroll &&
+    frame.scrollTop <= frame.maxScroll && screens.length > siblingMark &&
     viewportLines(term).some(line => line.includes('SETTLED TAIL'))
 })
 check('同宽真实收缩会收敛到可达底部', converged, JSON.stringify({
