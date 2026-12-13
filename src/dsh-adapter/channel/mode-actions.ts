@@ -6,7 +6,7 @@ import { t } from '../../i18n.js'
 import { modeDisplayName, type SessionModeSpec } from '../../sessionModes.js'
 import { assertShadowPolicy, type AdapterRuntimeOptions } from '../../adapter/kernel/runtime.js'
 import type { ChannelState } from './types.js'
-import { snapshotLiveSessionEvents } from '../compat/liveSession.js'
+import { liveSessionOffset, snapshotLiveSessionEvents } from '../compat/liveSession.js'
 import { agentCapabilityEvidence, resolveAgentCapabilities } from './capabilities.js'
 import type { DshChannelBinding } from './binding.js'
 
@@ -132,22 +132,43 @@ const foldApprovalPolicy = (events: readonly SessionEvent[]): string | undefined
 /** First configured mode whose declared atoms all match the folds;
  *  undeclared atoms are wildcards; no match → index 0 (the base mode).
  *  Matching is exact: a fresh session has no `approval/policy` event, so
- *  a mode declaring `approval: 'ask'` never falsely matches it. */
+ *  a mode declaring `approval: 'ask'` never falsely matches it.
+ *  The folds run ONCE per call: inside the predicate they would re-scan the
+ *  whole log for every candidate mode, which is what made a long session's
+ *  refresh cost O(events × modes). */
 const deriveModeIndex = (events: readonly SessionEvent[]): number => {
+  const plan = foldPlanIntent(events)
+  const sandbox = foldSandboxMode(events)
+  const approval = foldApprovalPolicy(events)
   const index = sessionModes.findIndex(
     spec =>
-      (spec.plan === undefined || foldPlanIntent(events) === spec.plan) &&
-      (spec.sandbox === undefined || foldSandboxMode(events) === spec.sandbox) &&
-      (spec.approval === undefined || foldApprovalPolicy(events) === spec.approval),
+      (spec.plan === undefined || plan === spec.plan) &&
+      (spec.sandbox === undefined || sandbox === spec.sandbox) &&
+      (spec.approval === undefined || approval === spec.approval),
   )
   return index >= 0 ? index : 0
 }
 
+/** The log is append-only and the mode list is fixed for this channel, so an
+ *  unchanged offset can only reproduce the index already derived from it.
+ *  Catalog churn (`commands/change` fires per skill scan) re-derived an idle
+ *  long session over and over; the memo makes that one comparison. */
+const lastDerivedIndex = new WeakMap<object, { offset: number; modes: readonly SessionModeSpec[]; index: number }>()
+
 /** Re-derive the current mode from the live session log (boot, every
  *  agent re-bind, and after mode-affecting session events). */
 const refreshMode = (): void => {
-  state.modeIndex = deriveModeIndex(snapshotLiveSessionEvents(binding.agent.session))
+  const session = binding.agent.session
+  const offset = liveSessionOffset(session)
+  const cached = lastDerivedIndex.get(session)
+  if (cached !== undefined && cached.offset === offset && cached.modes === sessionModes) {
+    state.modeIndex = cached.index
+    state.mode = sessionModes[cached.index]!
+    return
+  }
+  state.modeIndex = deriveModeIndex(snapshotLiveSessionEvents(session))
   state.mode = sessionModes[state.modeIndex]!
+  lastDerivedIndex.set(session, { offset, modes: sessionModes, index: state.modeIndex })
 }
 
   // Session.append rejects observer reentry; restore after publication

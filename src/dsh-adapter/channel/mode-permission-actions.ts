@@ -6,7 +6,7 @@ import { t } from '../../i18n.js'
 import { readPermissionPref, writePermissionPref } from '../../permissionPrefs.js'
 import { PERMISSION_PRESET_AUTO } from '../../permissionPresetLabels.js'
 import { modeDisplayName, type SessionModeSpec } from '../../sessionModes.js'
-import { snapshotLiveSessionEvents } from '../compat/liveSession.js'
+import { liveSessionOffset, snapshotLiveSessionEvents } from '../compat/liveSession.js'
 import type { DshChannelBinding } from './binding.js'
 import { createModeActions, reportModeSwitchFailure } from './mode-actions.js'
 import { createPermissionIdentity, foldPermissionPreset, type PermissionIdentity } from './mode-permission.js'
@@ -93,28 +93,48 @@ const foldApprovalPolicy = (events: readonly SessionEvent[]): string | undefined
  * session state, so they can only be selected through the identity branch —
  * never through the atom fallback.
  */
-function derivePermissionModeIndex(
+/** Derived-index memo: the log is append-only and a mode list is fixed per
+ *  channel, so an unchanged offset can only reproduce the index just derived
+ *  from it. Catalog churn re-derives an idle session repeatedly; without this
+ *  the whole log was scanned again on every pass. */
+const permissionIndexMemo = new WeakMap<object, { offset: number; modes: readonly SessionModeSpec[]; index: number }>()
+
+export function derivePermissionModeIndex(
   modes: readonly SessionModeSpec[],
   events: readonly SessionEvent[],
+  memo?: { readonly session: object; readonly offset: number },
 ): number {
+  const cached = memo === undefined ? undefined : permissionIndexMemo.get(memo.session)
+  if (cached !== undefined && memo !== undefined && cached.offset === memo.offset && cached.modes === modes) {
+    return cached.index
+  }
+  // Each fold runs once per call: inside a predicate it re-scanned the whole
+  // log per candidate mode (the O(events × modes) refresh that stalled a long
+  // session's teardown).
   const planActive = foldPlanIntent(events)
   const identity = foldPermissionPreset(events)
+  const sandbox = foldSandboxMode(events)
+  const approval = foldApprovalPolicy(events)
+  const remember = (index: number): number => {
+    if (memo !== undefined) permissionIndexMemo.set(memo.session, { offset: memo.offset, modes, index })
+    return index
+  }
   if (identity !== undefined) {
     const permissionIndex = modes.findIndex(
       spec =>
         spec.permission === identity
         && (spec.plan === undefined || planActive === spec.plan),
     )
-    if (permissionIndex >= 0) return permissionIndex
+    if (permissionIndex >= 0) return remember(permissionIndex)
   }
   const index = modes.findIndex(
     spec =>
       spec.permission === undefined
       && (spec.plan === undefined || planActive === spec.plan)
-      && (spec.sandbox === undefined || foldSandboxMode(events) === spec.sandbox)
-      && (spec.approval === undefined || foldApprovalPolicy(events) === spec.approval),
+      && (spec.sandbox === undefined || sandbox === spec.sandbox)
+      && (spec.approval === undefined || approval === spec.approval),
   )
-  return index >= 0 ? index : 0
+  return remember(index >= 0 ? index : 0)
 }
 
 /** The durable identity held before the latest `permission/preset` event.
@@ -249,7 +269,11 @@ export function createPermissionModeActions(
    *  every refresh: a registry mount/unmount and a re-bind both land here. */
   const refreshMode = (): void => {
     roster.rebuild(binding.agent)
-    const index = derivePermissionModeIndex(sessionModes, snapshotLiveSessionEvents(binding.agent.session))
+    const session = binding.agent.session
+    const index = derivePermissionModeIndex(sessionModes, snapshotLiveSessionEvents(session), {
+      session,
+      offset: liveSessionOffset(session),
+    })
     state.modeIndex = index
     state.mode = sessionModes[index]!
   }
@@ -334,8 +358,9 @@ export function createPermissionModeActions(
     try {
       const capture = binding.capture()
       if (!owner.current() || !binding.isCurrent(capture)) return
-      const events = snapshotLiveSessionEvents(capture.agent.session)
-      const index = derivePermissionModeIndex(sessionModes, events)
+      const session = capture.agent.session
+      const events = snapshotLiveSessionEvents(session)
+      const index = derivePermissionModeIndex(sessionModes, events, { session, offset: liveSessionOffset(session) })
       const autoConfirmed = autoPresetConfirmed(events)
       // One full revolution, ending on the starting entry: a single-mode
       // cycle re-applies it (the session's atoms may have drifted from it).
