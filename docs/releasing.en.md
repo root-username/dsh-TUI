@@ -26,7 +26,7 @@ switching a runtime does not publish anything.
 
 ## Lane 1 — push to the fork
 
-`mine` = `mkdir-username/dsh-TUI`, writable. `origin` = `ccch1mneyyy/dsh-TUI`, read-only: fetch and
+`mine` = `root-username/dsh-TUI`, writable. `origin` = `ccch1mneyyy/dsh-TUI`, read-only: fetch and
 merge from it, never push to it.
 
 - The agent commits and pushes its own verified changes without waiting to be
