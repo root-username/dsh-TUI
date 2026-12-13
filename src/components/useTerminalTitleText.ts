@@ -52,9 +52,15 @@ export function useTerminalTitleText(channel: TabTitleChannel): string {
   })
   // Written after the render: a render only ever READS the latch, and folding a
   // stale one still lands on the right answer (it resets across sessions, and
-  // `sawTurn` only ever turns on).
+  // `sawTurn` only ever turns on). The latch landing a render late still has to
+  // paint: nothing else repaints a settled tab, so a fold that changes forces
+  // one render. Otherwise the tab keeps `neutral` until some animation tick
+  // happens to repaint it, and a quiet session shows the wrong glyph.
+  const [, rerender] = React.useReducer((renders: number) => renders + 1, 0)
   React.useEffect(() => {
+    if (folded.latch === latchRef.current) return
     latchRef.current = folded.latch
+    rerender()
   }, [folded.latch])
 
   return terminalTitleText(
