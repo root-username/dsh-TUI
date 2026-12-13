@@ -717,9 +717,10 @@ export default class App extends PureComponent<Props, State> {
 		// Re-read Ink's live altScreenMouseTracking on every chunk because
 		// <AlternateScreen> flips it on mount/unmount; a stale value would
 		// either swallow literal input (stale true) or leak a report head
-		// (stale false). The renderer lookup mirrors <AlternateScreen>'s
-		// instances.get() resolution; no renderer → false (inline / no
-		// mouse tracking → pre-gate behavior).
+		// (stale false). The renderer is resolved by this App's own stdout,
+		// the same key <AlternateScreen> registers against; the single-instance
+		// fallback only covers an App whose stdout is not the registry key.
+		// No renderer → false (inline / no mouse tracking → pre-gate behavior).
 		const renderer =
 			instances.get(this.props.stdout) ??
 			(instances.size === 1 ? instances.values().next().value : undefined);
