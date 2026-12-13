@@ -182,7 +182,8 @@ boundaries and helpers over introducing parallel abstractions.
   Treat it as sensitive infrastructure: keep changes focused and accompany
   them with renderer-specific regression coverage.
 - `src/native-ts/yoga-layout/`: ported layout engine used by the renderer.
-- `src/terminal-utils/`: terminal formatting and presentation helpers.
+- `src/terminal-utils/`: terminal formatting and presentation helpers; `accent.ts`
+  repaints an answer line that opens with a status marker in the theme hue.
 - `src/*Prefs.ts`, `src/customTheme.ts`, and `src/sessionHistory.ts`: persisted
   user preferences and local session metadata under `~/.dsh-tui`.
 - `.agents/skills/*/SKILL.md`: project skills for repository maintainers,

@@ -126,6 +126,11 @@ const GROUPS = {
 // 代码框（CodeBlockFrame）：宽/窄两档表头与左栏、复制只取正文、净宽 < 8 时的
 // 纯文本回退、长行与 CJK 折行、高亮失败降级、流式增长与整段渲染一致。
     ['verify-markdown-render', ['node', '--import', 'tsx/esm', 'scripts/verify-markdown-render.tsx']],
+// Semantic accents in answers: a line opening with one of the three status
+// markers is painted in the theme hue and loses the duplicate emoji glyph;
+// with color off the emoji stays; code fences, mid-sentence markers and plain
+// prose render exactly as before.
+    ['verify-highlight-accent', ['node', '--import', 'tsx/esm', 'scripts/verify-highlight-accent.tsx']],
 // Markdown 标题层级与间距、分隔线、列表悬挂缩进与嵌套、嵌套引用、图片 alt 与
 // OSC 8 链接（不自动下载）。
     ['verify-markdown-batch-d', ['node', '--import', 'tsx/esm', 'scripts/verify-markdown-batch-d.tsx']],

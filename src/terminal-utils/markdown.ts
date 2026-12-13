@@ -34,6 +34,7 @@ import {
   renderInlineMath,
   type MathToken,
 } from './math.js'
+import { paintAccentLine, readAccent } from './accent.js'
 
 // '\n' is used unconditionally — os.EOL is '\r\n' on Windows, and the stray
 // '\r' breaks the character-to-segment mapping in applyStylesToWrappedText,
@@ -599,7 +600,13 @@ function renderCheckbox(token: Tokens.Checkbox): string {
 }
 
 function renderParagraph(token: Tokens.Paragraph, state: RenderState): string {
-  return token.tokens.map(child => dispatch(child, fresh(state))).join('') + EOL
+  const body = token.tokens.map(child => dispatch(child, fresh(state))).join('')
+  // A status line opens with a semantic marker; it is the one line the answer
+  // contract lets the model accent, so the theme paints it and drops the
+  // duplicate emoji glyph. Every other paragraph renders untouched.
+  const accent = readAccent(token.raw)
+  if (accent === undefined) return body + EOL
+  return paintAccentLine(body, accent) + EOL
 }
 
 function renderText(token: Tokens.Text, state: RenderState): string {
