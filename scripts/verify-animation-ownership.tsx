@@ -96,6 +96,9 @@ try {
     // new snapshot. Counting the boundary avoids production instrumentation.
     traceEvents() { chatReads++; return events },
     status: 'working', working: true, sessionTitle: 'animation-ownership',
+    // A tab only reads `at-rest` after it has run a turn here, so the fixture
+    // reports the turn end the way the channel does: no ends, no at-rest.
+    liveTurnEnds: 0,
     sessionId: 'animation', agentId: 'animation', model: 'deepseek-v4-flash',
     reasoningEffort: 'max', tokens: { input: 0, output: 0 }, cwd: home, displayCwd: home,
     gitBranch: 'main', spinnerMode: 'requesting', responseChars: 0, whale: false,
@@ -159,6 +162,7 @@ try {
     // A turn that ends with nothing outstanding is at rest.
     channel.working = false
     channel.status = 'idle'
+    channel.liveTurnEnds = 1
     update()
     check('a settled session shows the at-rest glyph', await settled(() => screen.titles.some(title => title.includes('✅ animation-ownership'))))
     // Children outliving the turn keep the tab waiting until they settle.
