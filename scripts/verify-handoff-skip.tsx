@@ -28,7 +28,7 @@ const fakeHome = mkdtempSync(join(tmpdir(), 'verify-handoff-skip-'))
 process.env.HOME = fakeHome
 process.env.USERPROFILE = fakeHome
 
-const { readHandoffSkip, writeHandoffSkip, clearHandoffSkip, handoffSkipPath, HANDOFF_SKIP_DIR } = await import('../src/handoffSkip.js')
+const { readHandoffSkip, writeHandoffSkip, armTriggerHandoffSkip, clearHandoffSkip, handoffSkipPath, HANDOFF_SKIP_DIR, TRIGGER_TTL_SEC } = await import('../src/handoffSkip.js')
 
 let passed = 0
 let failures = 0
@@ -50,6 +50,16 @@ check(
     && readHandoffSkip(SID, Date.now() + HOUR) === 'once'
     && readHandoffSkip(SID, Date.now() + 2 * HOUR + 1000) === 'off',
 )
+// Триггерное слово обещает сводку, а не ход работы: токен живёт 35 с, и после
+// него Stop-хуки судят ход обычным флоу (2026-12-13).
+check(
+  '1 a trigger token lives 35 s and no longer',
+  TRIGGER_TTL_SEC === 35
+    && armTriggerHandoffSkip(SID)
+    && readHandoffSkip(SID, Date.now() + 30 * 1000) === 'once'
+    && readHandoffSkip(SID, Date.now() + 40 * 1000) === 'off',
+)
+check('1 a manual once keeps the long ceiling', writeHandoffSkip(SID, 'once') && readHandoffSkip(SID, Date.now() + 40 * 1000) === 'once')
 check('1 the session- prefix names the same file', writeHandoffSkip(SID, 'on') && readHandoffSkip(`session-${SID}`) === 'on')
 check('1 another chat sees nothing', readHandoffSkip('99999999-9999-4999-8999-999999999999') === 'off')
 check('1 an unsafe id is refused', handoffSkipPath('../etc/passwd') === undefined && writeHandoffSkip('../etc/passwd', 'on') === false)

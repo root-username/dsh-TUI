@@ -67,9 +67,11 @@ its own.
   inbox until the compaction ends. Typed mid-turn it waits for the turn instead
   of refusing; a Stop controller's next-step remark is held out of the
   un-compacted session, written into the plan, and delivered after the compaction.
-- **`/hs`.** Skips the DSH end-of-turn controller check: bare `/hs` for this step,
+- **`/hs`.** Silences the DSH end-of-turn Stop hooks: bare `/hs` for this step,
   `/hs --on` for the rest of the chat, `/hs --off` to restore. A `⏸ hs` chip in
-  the status line shows the state.
+  the status line shows the state. A trigger word (`/ss`, `//`, `/simple`, `/?`)
+  arms the same one-step silence for 35 seconds only: past that the turn is work
+  and the hooks judge it normally.
 - **Less chrome.** No star prompt or usage counter, and TPS is on by default;
   `Ctrl+Q` folds the goal and todo footer while a turn runs and hides or restores
   it when idle.
@@ -101,10 +103,12 @@ its own.
   Only a fork that produces nothing for ten minutes is stopped, and the
   compaction then runs on the plan written so far.
 - **`/hs` (handoff-skip).** The TUI writes `~/.claude/.state/hs-mode/<session>.hs`;
-  the DSH Stop hook reads it. `once` carries a two-hour TTL and covers the current
-  step, `on` has no expiry and silences all stop pings except the turn-end recall
-  until `/hs --off`. Another kernel answers with a notice instead of writing a
-  file no check will read.
+  the DSH Stop hooks read it. `once` covers the current step and `on` has no
+  expiry; both silence every stop ping except the turn-end recall until
+  `/hs --off`. A trigger word (`/ss`, `//`, `/simple`, `/?`) in the prompt arms
+  `once` with a 35-second TTL — a summary arrives inside that window, and a turn
+  still working past it is judged like any other. Another kernel answers with a
+  notice instead of writing a file no check will read.
 - **The star mechanics are gone.** No `/star`, no `Alt+S`, no star prompt or usage
   counter; the login-bonus coupon card stays as `WhaleCouponPrompt`.
 - **TPS on by default.** The chip draws `▕████▏ 42 tps` during a reply and holds
