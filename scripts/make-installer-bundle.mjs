@@ -79,7 +79,7 @@ function Get-NodeVersion {
 Write-Host ''
 Write-Host '============================================' -ForegroundColor Cyan
 Write-Host '   dsh-TUI 一键安装（Windows）' -ForegroundColor Cyan
-Write-Host '   官网：https://dshtui.com' -ForegroundColor Cyan
+Write-Host '   文档：https://github.com/root-username/dsh-TUI' -ForegroundColor Cyan
 Write-Host '============================================' -ForegroundColor Cyan
 
 # 1. Node.js
@@ -172,7 +172,7 @@ Write-Host '  安装完成！启动方式：' -ForegroundColor Green
 Write-Host '    1. 重新打开终端，运行：dsh-tui 或 dst' -ForegroundColor Green
 Write-Host '    2. 或双击本目录下的：启动 dsh-tui.bat' -ForegroundColor Green
 Write-Host '  首次启动会自动初始化 profile，稍等片刻即可进入界面。' -ForegroundColor Green
-Write-Host '  更新：dsh-tui update ｜ 文档：https://dshtui.com' -ForegroundColor Green
+Write-Host '  更新：dsh-tui update ｜ 文档：https://github.com/root-username/dsh-TUI' -ForegroundColor Green
 Write-Host '============================================' -ForegroundColor Green
 Write-Host ''
 Read-Host '按回车键退出'
@@ -249,7 +249,7 @@ ensure_key() {
 echo ''
 echo '============================================'
 echo '   dsh-TUI 一键安装（macOS / Linux）'
-echo '   官网：https://dshtui.com'
+echo '   文档：https://github.com/root-username/dsh-TUI'
 echo '============================================'
 need_node
 need_pnpm
@@ -262,7 +262,7 @@ echo ''
 echo '============================================'
 echo '  安装完成！启动方式：dsh-tui 或 dst'
 echo '  首次启动会自动初始化 profile，稍等片刻即可进入界面。'
-echo '  更新：dsh-tui update ｜ 文档：https://dshtui.com'
+echo '  更新：dsh-tui update ｜ 文档：https://github.com/root-username/dsh-TUI'
 echo '============================================'
 `
 
@@ -307,7 +307,7 @@ API Key 从哪来？
 
 日常使用
   更新：dsh-tui update（或 /update）
-  文档：https://dshtui.com ｜ GitHub：https://github.com/ccch1mneyyy/dsh-TUI
+  文档：https://github.com/root-username/dsh-TUI#readme ｜ GitHub：https://github.com/root-username/dsh-TUI
   卸载：npm uninstall -g @mkdir-username/dsh-tui @deepseek-ai/dsh
         并删除 %USERPROFILE%\\.dsh-tui 与 ~/.dsh/profiles/dsh-tui 目录
 
