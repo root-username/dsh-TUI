@@ -6,7 +6,7 @@
  */
 import React from 'react'
 import { Box, Text, useAnimationFrame } from '../../../ui.js'
-import instances from '../../../ink/instances.js'
+import { useLiveInk } from '../../../ink/hooks/use-live-ink.js'
 import { t, type I18nKey } from '../../../i18n.js'
 import { wrapTextLines } from '../../../ink/wrap-text.js'
 import { truncateWidth } from '../../../trajectory/format.js'
@@ -391,7 +391,7 @@ export function CompanionPanel({ width, height, focused, visible }: PanelProps):
   // 逐格对照真实树重导出——被让出的格子作为变化正常发空格擦除。宠物在
   // 悬空状态下每改一次位（拖动/回弹的一帧）就作废一次；归位的那一帧
   //（rise>0→0 的最后让出）也作废。静止时零开销。
-  const ink = instances.get(process.stdout) ?? instances.values().next().value
+  const ink = useLiveInk()
   const petDisplaced = petRise > 0
   const petWasDisplacedRef = React.useRef(false)
   React.useEffect(() => {

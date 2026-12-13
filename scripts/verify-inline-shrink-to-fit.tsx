@@ -84,7 +84,11 @@ async function runCase(sequence: number[], editAfterReset = false): Promise<void
     columns = COLS
     rows = ROWS
     isTTY = true
+    /** Every write, so the case can count the resets it actually caused
+     *  instead of assuming them. */
+    chunks: string[] = []
     _write(chunk: unknown, _enc: BufferEncoding, cb: () => void): void {
+      this.chunks.push(String(chunk))
       term.write(String(chunk), cb)
     }
   }
@@ -118,8 +122,13 @@ async function runCase(sequence: number[], editAfterReset = false): Promise<void
     )
   }
 
+  const stdout = new FakeStdout()
+  /** Resets the renderer actually performed: `clearTerminal` is the only writer
+   *  of ERASE_SCREEN here, so the duplication below is bounded by events, not by
+   *  a constant picked from one observed run. */
+  const resetEvents = (): number => (stdout.chunks.join('').match(/\x1b\[2J/g) ?? []).length
   const instance = await render(<LinesView />, {
-    stdout: new FakeStdout() as never,
+    stdout: stdout as never,
     stdin: new FakeStdin() as never,
     stderr: new FakeStdout() as never,
     exitOnCtrlC: false,
@@ -177,9 +186,15 @@ async function runCase(sequence: number[], editAfterReset = false): Promise<void
     await settle(`${label}: second reset painted`, () =>
       viewportLines(term, ROWS).includes('TAIL-CYCLE-2'))
     const cycled = duplicateStats(scrollbackOf(term), viewportLines(term, ROWS))
+    // Every reset repaints a frame whose tail the previous one already pushed
+    // into scrollback, so each event adds one copy: the multiplicity is one
+    // original plus one per event. Counting the events keeps the bound honest
+    // for a scenario that resets more often, where the old constant read as too
+    // tight against a real run and too loose against a quiet one.
+    const resets = resetEvents()
     check(`${label}: a second reset costs no more than the first`,
-      cycled.extra - grown.extra <= contentRows - 1 && cycled.max <= 3,
-      `delta=${cycled.extra - grown.extra} max=${cycled.max} bound=${contentRows}`)
+      cycled.extra - grown.extra <= contentRows - 1 && cycled.max <= resets + 1,
+      `delta=${cycled.extra - grown.extra} max=${cycled.max} resets=${resets} bound=${resets + 1} contentRows=${contentRows}`)
     instance.unmount()
     term.dispose()
     return

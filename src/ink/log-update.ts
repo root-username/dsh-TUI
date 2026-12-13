@@ -5,6 +5,7 @@ import {
 import { logForDebugging } from '../utils/debug.js'
 import type { Diff, FlickerReason, Frame } from './frame.js'
 import type { Point } from './layout/geometry.js'
+import { scrollbackRowsOf } from './scrollback-rows.js'
 import {
   type Cell,
   CellWidth,
@@ -323,9 +324,11 @@ export class LogUpdate {
       // reports).
       const scrollbackRows = Math.max(
         this.state.anchoredPad,
-        Math.max(prev.screen.height, next.screen.height) -
-          next.viewport.height +
-          (prevHadScrollback ? 1 : 0),
+        scrollbackRowsOf(
+          Math.max(prev.screen.height, next.screen.height),
+          next.viewport.height,
+          prevHadScrollback ? 1 : 0,
+        ),
       )
       const { patches, anchoredPad } = shrinkAnchoredRepaint(prev, next, stylePool, scrollbackRows)
       this.state.anchoredPad = anchoredPad
@@ -394,7 +397,11 @@ export class LogUpdate {
         // (whale-logo / duplicated-transcript reports).
         const scrollbackRows = Math.max(
           this.state.anchoredPad,
-          prev.screen.height - prev.viewport.height + cursorRestoreScroll,
+          scrollbackRowsOf(
+            prev.screen.height,
+            prev.viewport.height,
+            cursorRestoreScroll,
+          ),
         )
         const { patches, anchoredPad } = shrinkAnchoredRepaint(
           prev,
@@ -476,11 +483,17 @@ export class LogUpdate {
       growing
         ? Math.max(
             0,
-            prev.screen.height - prev.viewport.height + cursorRestoreScroll,
+            scrollbackRowsOf(
+              prev.screen.height,
+              prev.viewport.height,
+              cursorRestoreScroll,
+            ),
           )
-        : Math.max(prev.screen.height, next.screen.height) -
-          next.viewport.height +
-          cursorRestoreScroll,
+        : scrollbackRowsOf(
+            Math.max(prev.screen.height, next.screen.height),
+            next.viewport.height,
+            cursorRestoreScroll,
+          ),
     )
 
     // Rows above viewportY live in terminal scrollback and are skipped by the

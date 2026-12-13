@@ -186,7 +186,7 @@ import { classifyOpenTarget } from '../utils/urlGuard.js'
 import { statSync } from 'node:fs'
 import { setClipboard } from '../ink/termio/osc.js'
 import { TerminalWriteContext } from '../ink/useTerminalNotification.js'
-import instances from '../ink/instances.js'
+import { useLiveInk } from '../ink/hooks/use-live-ink.js'
 import { useExternalVersion } from '../hooks/useExternalVersion.js'
 import { TrajectoryScene } from './TrajectoryScene.js'
 import { markHomeSeen } from '../homePrefs.js'
@@ -1479,6 +1479,7 @@ export function Chat({
   const [effortLevelsFallback, setEffortLevelsFallback] = React.useState(false)
   const [themeName, setTheme] = useTheme()
   const { rows: terminalRows } = useTerminalSize()
+  const liveInk = useLiveInk()
   /**
    * 帮助盖屏（第八版，overlay kind 'help'）的滚动视口：HelpMenu 自带
    * ScrollBox，键盘（↑/↓/PgUp/PgDn/Home/End）由 Chat 的 overlay 分支驱动。
@@ -1683,12 +1684,11 @@ export function Chat({
    * transcript pinned to the bottom so rewinds and model switches can continue.
    */
   const repaintTranscript = (): void => {
-    const ink = instances.get(process.stdout) ?? instances.values().next().value
     // Wait one task so React commits the new session's tree before the
     // scrollback clear repaints (same pattern as `/new`).
     setTimeout(() => {
       handle?.scrollToBottom()
-      ink?.clearScrollbackAndRedraw()
+      liveInk?.clearScrollbackAndRedraw()
     }, 0)
   }
   // This root's reveal keyspace. A process can hold more than one Chat root
@@ -2046,9 +2046,8 @@ export function Chat({
     // Reanchor after the new panel geometry commits. Requesting it in the
     // key handler lets a pending paint consume it on the old tall layout,
     // leaving the collapsed summary stranded outside the physical viewport.
-    const ink = instances.get(process.stdout) ?? instances.values().next().value
-    ink?.invalidatePrevFrame()
-    ink?.reanchorViewport()
+    liveInk?.invalidatePrevFrame()
+    liveInk?.reanchorViewport()
   }, [loadedContextOpen])
 
   /**
@@ -2225,13 +2224,11 @@ export function Chat({
   // otherwise never set — clicking links was a no-op). Re-wired whenever
   // the handler changes (cwd moves), cleared on unmount.
   React.useEffect(() => {
-    const ink = instances.get(process.stdout) ?? instances.values().next().value
-    if (ink) ink.onHyperlinkClick = handleOpenTarget
+    if (liveInk) liveInk.onHyperlinkClick = handleOpenTarget
     return () => {
-      const current = instances.get(process.stdout) ?? instances.values().next().value
-      if (current) current.onHyperlinkClick = undefined
+      if (liveInk) liveInk.onHyperlinkClick = undefined
     }
-  }, [handleOpenTarget])
+  }, [liveInk, handleOpenTarget])
   /** `/` transcript search (less-style incsearch).
    *  Only the bar's open/closed mode lives in `overlay`; the query and match
    *  counters persist past the bar closing so n/N keep walking the matches. */
@@ -3388,12 +3385,11 @@ export function Chat({
           setLoadedContextOpen(false)
           handle?.scrollTo(0)
           channel.notify(t('new-session-started'))
-          const ink = instances.get(process.stdout) ?? instances.values().next().value
           // Wait one task so React commits the empty transcript/homepage tree;
           // clearing before that would immediately repaint the old session.
           setTimeout(() => {
             handle?.scrollTo(0)
-            ink?.clearScrollbackAndRedraw()
+            liveInk?.clearScrollbackAndRedraw()
           }, 0)
         })
         return true
@@ -4952,7 +4948,7 @@ export function Chat({
       && (previous === null
         || (previous.columns === columns && previous.rows === rows
           && (!previous.visible || height < previous.height)))) {
-      instances.get(stdout)?.reanchorViewport()
+      liveInk?.reanchorViewport()
     }
   })
   const markCouponShown = React.useCallback((orderId: Parameters<WhaleCouponStore['shown']>[0]) => {
@@ -5973,11 +5969,8 @@ export function Chat({
       // each expand and nothing removes them on collapse — rapid toggling
       // drifts the virtual↔scrollback mapping until writes misland
       // (garbled transcript, duplicated rows). Re-anchor the next frame:
-      // in-place viewport repaint, nothing added to scrollback. Lookup
-      // falls back to the only live instance for embedders whose stdout
-      // isn't process.stdout (test harnesses).
-      const ink = instances.get(process.stdout) ?? instances.values().next().value
-      ink?.reanchorViewport()
+      // in-place viewport repaint, nothing added to scrollback.
+      liveInk?.reanchorViewport()
     } else if (input === '/' && !key.ctrl && !key.meta && !key.super && !helpOpen) {
       // `/` in transcript mode (Ctrl+O expanded):
       // search is active on the transcript screen where `/` isn't a command).
@@ -6046,7 +6039,7 @@ export function Chat({
     } else if (actionMatches('redraw', input, key)) {
       // Redraw (default Ctrl+L) — clear the physical terminal and
       // repaint.
-      instances.get(process.stdout)?.forceRedraw()
+      liveInk?.forceRedraw()
       // Consume: same readline-shadowing rule as dashboard/showAll below.
       event.stopImmediatePropagation()
     } else if (actionMatches('showAll', input, key)) {

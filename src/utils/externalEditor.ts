@@ -208,14 +208,15 @@ function errorMessage(error: unknown): string {
  * user content. Trailing blank lines the user actually added (or had in
  * the draft, e.g. from Shift+Enter) survive untouched.
  */
-export async function editInExternalEditor(draft: string): Promise<EditorOutcome> {
+export async function editInExternalEditor(draft: string, stdout: NodeJS.WriteStream = process.stdout): Promise<EditorOutcome> {
   const argv = resolveEditorCommand()
   if (argv === undefined) return { kind: 'unavailable' }
 
   const ink =
-    instances.get(process.stdout) ??
-    // Test harnesses render onto a fake stdout — fall back to the process's
-    // single live instance so the handover path stays exercisable there.
+    instances.get(stdout) ??
+    // The caller passes its own stream; a component that renders onto a stream
+    // other than process.stdout still finds its renderer. The single-instance
+    // fallback keeps the hand-over exercisable when the stream is unregistered.
     (instances.size === 1 ? [...instances.values()][0] : undefined)
   let handed = false
   let dir: string | undefined

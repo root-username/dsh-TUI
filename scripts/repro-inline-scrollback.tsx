@@ -17,7 +17,7 @@ process.env.TERM_PROGRAM = 'WezTerm'  // DEC-2026 同步输出路径（与真机
 process.env.DSH_TUI_THEME = 'dark'    // 跳过 OSC 11 探测，保持确定性
 process.env.DSH_TUI_LANG = 'zh'       // 固定中文 UI（splash 标语断言）
 
-const [{ PassThrough, Writable }, React, { Terminal: XTerm }, { render }, { Chat }, { QuestionStore }, { sleep }, { activateModernEmojiWidths }] = await Promise.all([
+const [{ PassThrough, Writable }, React, { Terminal: XTerm }, { render }, { Chat }, { QuestionStore }, { settled, sleep }, { activateModernEmojiWidths }, { CURSOR_HOME, ERASE_SCREEN, SGR_RESET }] = await Promise.all([
   import('node:stream'),
   import('react'),
   import('@xterm/headless'),
@@ -26,12 +26,22 @@ const [{ PassThrough, Writable }, React, { Terminal: XTerm }, { render }, { Chat
   import('../src/dsh-adapter/questions.js'),
   import('./lib/term-test.mjs'),
   import('./lib/modern-widths.mjs'),
+  import('../src/ink/termio/csi.js'),
 ])
 
 const COLS = 100
 const ROWS = 20
 const SCROLLBACK = 2000
 const INPUT_MARKER = 'CARET_ANCHOR_7F31'
+// What clearTerminal actually writes: SGR_RESET + ERASE_SCREEN + CURSOR_HOME
+// (2J, no 3J). The old marker was the soft clear's CSI 10000S; that path is gone,
+// and with it the detection: a real reset left the ledger and the counters at 0,
+// so the assertion stayed green over a live defect. The sequence is assembled
+// from the same constants rather than copied bytes; the self-check below keeps
+// terminal.ts clearing in this shape.
+const RESET_SEQUENCE = SGR_RESET + ERASE_SCREEN + CURSOR_HOME
+const isReset = (chunk: string): boolean => chunk.includes(RESET_SEQUENCE)
+const countResets = (raw: string): number => raw.split(RESET_SEQUENCE).length - 1
 const term = new XTerm({ cols: COLS, rows: ROWS, scrollback: SCROLLBACK, allowProposedApi: true })
 // 取证终端与真实终端同宽（⚓ 等 Emoji_Presentation 字符 2 格）——
 // 否则现场思考行落定重绘的断言测的是 xterm 旧表的宽度（#574）。
@@ -51,7 +61,7 @@ class FakeStdout extends Writable {
     rawChunks.push(str)
     term.write(str, () => {
       // 帧以 DEC2026 开头：一次 write = 一帧（terminal.ts 单次写出）。
-      if (str.includes('\x1b[?2026h') || str.includes('\x1b[10000S')) {
+      if (str.includes('\x1b[?2026h') || isReset(str)) {
         frameNo++
         const bufLen = term.buffer.active.length
         const lf = (str.match(/\n/g) ?? []).length
@@ -60,7 +70,7 @@ class FakeStdout extends Writable {
           n: frameNo,
           bufGrow: bufLen - lastBufLen,
           lf,
-          reset: str.includes('\x1b[10000S'),
+          reset: isReset(str),
           up: ups,
           bytes: str.length,
         })
@@ -266,10 +276,30 @@ stat('cursor-up (CSI nA)', /\x1b\[\d*A/g)
 stat('ERASE_LINE (CSI 2K)', /\x1b\[2K/g)
 stat('DECSTBM (CSI n;mr)', /\x1b\[\d+;\d+r/g)
 stat('同步帧数 (CSI ?2026h)', /\x1b\[\?2026h/g)
-// full-reset 取证：clearTerminal = scrollUp(10000)+CURSOR_HOME —— 每次触发
-// 都把整个当前屏推入 scrollback 并从头重画整帧（含 logo）。
-stat('full-reset (CSI 10000S)', /\x1b\[10000S/g)
+// Full-reset count: the clear sequence itself, not a scroll-up proxy. A reset
+// now erases the screen and repaints in place (no scrollback copy), so the byte
+// count is the only visible trace; the ledger above uses the same predicate.
+const resetCount = (() => {
+  const n = countResets(allRaw)
+  console.log(`  full-reset (SGR_RESET + CSI 2J + home): ${n}`)
+  return n
+})()
 stat('scroll-up 任意 (CSI nS)', /\x1b\[\d+S/g)
+// The detector is only worth its counter if terminal.ts still clears this way:
+// a different clear shape would silently bring the 0-reading oracle back.
+{
+  const { readFileSync } = await import('node:fs')
+  const source = readFileSync(new URL('../src/ink/terminal.ts', import.meta.url), 'utf8')
+  const start = source.indexOf("case 'clearTerminal':")
+  const clearBlock = start < 0 ? '' : source.slice(start).split("case 'cursorHide':")[0] ?? ''
+  check(
+    'reset detection matches the bytes clearTerminal writes',
+    clearBlock.includes('ERASE_SCREEN') &&
+      clearBlock.includes('CURSOR_HOME') &&
+      !clearBlock.includes('ERASE_SCROLLBACK'),
+    `marker=${JSON.stringify(RESET_SEQUENCE)} block=${clearBlock.length}B`,
+  )
+}
 // cursor-up 的行数分布：full-reset 前上移量 = 引擎认为上一帧占的行数。
 const ups = [...allRaw.matchAll(/\x1b\[(\d*)A/g)].map(m => Number(m[1] || 1))
 if (ups.length) {
@@ -366,10 +396,26 @@ check(
   `top=${JSON.stringify(topBorder)} bottom=${JSON.stringify(bottomBorder)}`,
 )
 
-// full-reset 零触发：收缩帧（thinking 折叠、回合结束 spinner 卸载）必须走
-// 视口就地重画，任何一次 clearTerminal 都会把整份 UI 复制进 scrollback。
-const resets = (allRaw.match(/\x1b\[\d+S/g) ?? []).length
-check('full-reset 零触发（无 CSI nS）', resets === 0, `实际 ${resets} 次`)
+// Zero full resets: a shrink frame (thinking collapse, spinner unmount at turn
+// end) must repaint in place. The old assertion counted CSI nS — the soft clear
+// that pushed the viewport into scrollback — and went blind once the clear became
+// 2J+home; it now counts the clear itself.
+check('full-reset zero trigger (no clear sequence)', resetCount === 0, `${resetCount} resets`)
+
+// Positive control for the counter above: zero only means something if a clear
+// can be seen at all. Ctrl+L redraws through the same clear sequence, so the
+// counter must move by at least one; if this fails, the oracle is blind again.
+const controlBefore = countResets(rawChunks.join(''))
+stdin.write('\x0c')
+const controlAfter = countResets(rawChunks.join(''))
+// The marker this replaced, counted on the same bytes: it is what the old oracle
+// read, and it stays 0 over a clear that just happened.
+const legacyMarkerCount = (): number => rawChunks.join('').split('\x1b[10000S').length - 1
+check(
+  'reset counter moves on a real clear (Ctrl+L)',
+  await settled(() => countResets(rawChunks.join('')) > controlBefore),
+  `${controlBefore} -> ${countResets(rawChunks.join(''))}, old marker=${legacyMarkerCount()}`,
+)
 
 if (failed > 0) {
   console.log('\n=== scrollback 前 60 非空行（残留证据） ===')
