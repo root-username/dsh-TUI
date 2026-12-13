@@ -843,6 +843,20 @@ export function MessageList({
   }
   const visibleRows = visibleRowsCacheRef.current!.out
   const margins = visibleRowsCacheRef.current!.margins
+  // A seek can name a row inside the folded head: `/` search jumps to a match
+  // without expanding first, so the target is not in visibleRows and the
+  // force-mount block below finds nothing — the jump dies silently and the
+  // screen does not move. Peel the fold here; the seek then lands on the next
+  // pass, bounded like every other one.
+  React.useEffect(() => {
+    if (forceMountRowId === undefined || forceMountRowId === null) return
+    if (showAll || hiddenCount <= 0) return
+    for (let i = 0; i < hiddenCount && i < rows.length; i++) {
+      if (rows[i]!.id !== forceMountRowId) continue
+      onToggleAll()
+      return
+    }
+  }, [forceMountRowId, showAll, hiddenCount, rows, onToggleAll])
   // Selection keeps its highlight; expanding a row adds no band of its own.
   // A tool card supplies the configured tool-card surface (and its diff line
   // tints) from the inside; the band itself stays limited to selection.

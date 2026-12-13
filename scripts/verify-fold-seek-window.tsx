@@ -74,7 +74,7 @@ const registerRowRef = (id: number, el: DOMElement | null): void => {
 const noop = (): void => {}
 const expandedRows = new Set<number>()
 
-function Harness({ showAll, forceMount }: { showAll: boolean; forceMount: number | null }): ReactNode {
+function Harness({ showAll, forceMount, onToggleAll }: { showAll: boolean; forceMount: number | null; onToggleAll: () => void }): ReactNode {
   const { columns: terminalWidth } = useTerminalSize()
   const [scroll, setScroll] = React.useState<ScrollBoxHandle | null>(null)
   // Chat lands the seek once the row's ref exists (the force-mount frame).
@@ -86,7 +86,7 @@ function Harness({ showAll, forceMount }: { showAll: boolean; forceMount: number
   return <Box height={height} flexDirection="column">
     <ScrollBox ref={setScroll} height={height} flexDirection="column" stickyScroll>
       <MessageList rows={rows} expanded={false} expandedRows={expandedRows}
-        selectedId={null} onToggleRow={noop} model="test" showAll={showAll} onToggleAll={noop}
+        selectedId={null} onToggleRow={noop} model="test" showAll={showAll} onToggleAll={onToggleAll}
         fullscreen historyPaintEnabled={false} scrollHandle={scroll}
         registerRowRef={registerRowRef} forceMountRowId={forceMount} />
     </ScrollBox>
@@ -96,7 +96,7 @@ function Harness({ showAll, forceMount }: { showAll: boolean; forceMount: number
 const stdout = new Stdout()
 const stdin = new Stdin()
 const instance = await render(
-  <AlternateScreen><Harness showAll={false} forceMount={null} /></AlternateScreen>,
+  <AlternateScreen><Harness showAll={false} forceMount={null} onToggleAll={noop} /></AlternateScreen>,
   {
     stdout: stdout as unknown as NodeJS.WriteStream,
     stdin: stdin as unknown as NodeJS.ReadStream,
@@ -106,6 +106,19 @@ const instance = await render(
 )
 const screen = (): string => viewportLines(term).join('\n')
 
+// `/` search seeks a row without expanding the fold first (Chat.seekRow):
+// the row is behind the recent-rows window, so the seek alone finds nothing.
+// The list has to peel the fold itself, or the jump dies silently.
+let revealed = false
+const searchSeek = (seek: number | null): ReactNode => (
+  <AlternateScreen>
+    <Harness showAll={revealed} forceMount={seek} onToggleAll={() => {
+      revealed = true
+      setTimeout(() => instance.rerender(searchSeek(seek)), 0)
+    }} />
+  </AlternateScreen>
+)
+
 try {
   assert.ok(await settled(() => screen().includes(`REPLY ${TURNS - 1}`)), 'the folded tail paints first')
   assert.ok(mounted.size <= 3 * height, `a folded tail mounts a viewport, got ${mounted.size}`)
@@ -113,7 +126,7 @@ try {
   // Exactly what Chat.revealAndSeekRow does for a rail tick on an old turn:
   // expand the fold, then seek the row.
   peak = mounted.size
-  instance.rerender(<AlternateScreen><Harness showAll forceMount={TARGET_ROW.id} /></AlternateScreen>)
+  instance.rerender(<AlternateScreen><Harness showAll forceMount={TARGET_ROW.id} onToggleAll={noop} /></AlternateScreen>)
   assert.ok(await settled(() => screen().includes(`PROMPT ${TARGET_TURN}`)), 'the seek paints the clicked turn')
   // The mount bound is the point: the seek must not lay out the rows between
   // the target and the window it left (4500 rows, 0.82 s before this gate).
@@ -128,12 +141,27 @@ try {
     `the clicked turn sits at the top, got: ${JSON.stringify(viewportLines(term).slice(0, 3))}`,
   )
 
-  instance.rerender(<AlternateScreen><Harness showAll forceMount={null} /></AlternateScreen>)
+  instance.rerender(<AlternateScreen><Harness showAll forceMount={null} onToggleAll={noop} /></AlternateScreen>)
   const seekPeak = Math.max(peak, mounted.size)
   assert.ok(await settled(() => mounted.size <= 3 * height),
     `clearing the seek releases the window, ${mounted.size} rows stayed mounted`)
+
+  // Third: a search seek lands on a folded row with the fold still closed.
+  revealed = false
+  instance.rerender(searchSeek(null))
+  assert.ok(await settled(() => !screen().includes(`PROMPT ${TARGET_TURN}`)),
+    'the closed fold hides the old turn again')
+  peak = mounted.size
+  instance.rerender(searchSeek(TARGET_ROW.id))
+  assert.ok(await settled(() => screen().includes(`PROMPT ${TARGET_TURN}`)),
+    'a seek into a folded row reveals the history and paints that row')
+  assert.ok(peak <= 3 * height,
+    `the revealed search seek still mounts a viewport, got ${peak} of ${rows.length}`)
+  assert.ok(viewportLines(term).slice(0, 3).join('\n').includes(`PROMPT ${TARGET_TURN}`),
+    `the searched turn sits at the top, got: ${JSON.stringify(viewportLines(term).slice(0, 3))}`)
+
   console.log(
-    `PASS: fold seek window (${rows.length} rows, ${TURNS} turns; peak ${seekPeak} mounted rows, ` +
+    `PASS: fold seek window (${rows.length} rows, ${TURNS} turns; peak ${Math.max(seekPeak, peak)} mounted rows, ` +
     `target ${TARGET_ROW.id} on the top row)`,
   )
 } finally {
