@@ -185,8 +185,11 @@ export function pidAlive(pid: number): boolean {
 }
 
 // Local: pid reuse is the documented cost of pid-only liveness. A claim's
-// startedAt is the first publish after boot, so the real start of the pid is a
-// witness: a difference beyond the tolerance means this pid is somebody else.
+// startedAt is the pid's own start time, which is what makes it a witness: a
+// difference beyond the tolerance means this pid is somebody else. It is read
+// from the kernel, not from the clock, because a restart replaces the process
+// image in the same pid (execve): a first-publish timestamp would then describe
+// the previous image's boot and the live claim would read as a reused pid.
 const STARTED_AT_TOLERANCE_MS = 120_000
 function processStartMs(pid: number): number | undefined {
   try {
@@ -200,6 +203,11 @@ function processStartMs(pid: number): number | undefined {
   } catch {
     return undefined
   }
+}
+/** The start of THIS process's pid, execve-stable; the wall clock is the
+ *  fallback for a platform whose `ps` cannot answer. */
+function bootStartedAt(): number {
+  return processStartMs(process.pid) ?? Date.now()
 }
 function ownerStartedAtMatches(owner: SessionMountOwner): boolean {
   const actual = processStartMs(owner.pid)
@@ -571,7 +579,7 @@ const ownSessionIds = new Set<string>()
 
 /** This process's record, or undefined before the first publish. */
 function ownRecord(): SessionMountOwner {
-  return { pid: process.pid, startedAt: ownStartedAt ?? Date.now(), sessionIds: [...ownSessionIds] }
+  return { pid: process.pid, startedAt: ownStartedAt ?? bootStartedAt(), sessionIds: [...ownSessionIds] }
 }
 
 /**
@@ -638,7 +646,7 @@ export function publishMounts(sessionIds: Iterable<string>): boolean {
     if (typeof sessionId === 'string' && sessionId.length > 0) ownSessionIds.add(sessionId)
   }
   for (const sessionId of mountOperations.keys()) ownSessionIds.add(sessionId)
-  if (ownStartedAt === undefined) ownStartedAt = now
+  if (ownStartedAt === undefined) ownStartedAt = bootStartedAt()
   const attempt = acquireLock()
   if (!attempt.ok) return false
   const lock = attempt.lock
@@ -698,7 +706,7 @@ export function claimMount(sessionId: string): MountClaim {
     // and a caller that later gives its reservation back must not take it away.
     const fresh = !ownSessionIds.has(sessionId)
     ownSessionIds.add(sessionId)
-    if (ownStartedAt === undefined) ownStartedAt = Date.now()
+    if (ownStartedAt === undefined) ownStartedAt = bootStartedAt()
     const written = writeLedger(ownRecord())
     if (!written.ok) {
       // The claim was not persisted, so it must not be held in memory either:

@@ -63,7 +63,7 @@
  *
  * Run: node --import tsx/esm scripts/verify-session-mounts.mjs
  */
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, parse } from 'node:path'
@@ -161,6 +161,16 @@ check('the released id is no longer ours', occupancyOf('sess-b', readSessionOwne
 
 const foreign = occupancyOf('child-held', readSessionOwners())
 check('a live PEER PROCESS reads as occupied', foreign.kind === 'occupied' && foreign.pid === holderPid)
+
+// A restart replaces the process image in the SAME pid (`execve`), so a claim
+// stamped with the publish clock describes the PREVIOUS image's boot: the live
+// entry then reads as a reused pid, the next write prunes it, and a second
+// terminal is told the session is free. `ps -o lstart` survives execve.
+const ownStart = Date.parse(execFileSync('ps', ['-p', String(process.pid), '-o', 'lstart='], { encoding: 'utf8' }).trim())
+const ownRecord = readMountLedger().find(owner => owner.pid === process.pid)
+check('the published startedAt is the pid start the kernel reports, not the publish clock',
+  ownRecord !== undefined && Number.isFinite(ownStart) && ownRecord.startedAt === ownStart)
+
 clearOwnMounts()
 
 // ── 2. Atomic claim: the live peer blocks, our own re-claim does not ────────
@@ -629,6 +639,16 @@ for (const lang of ['zh', 'en']) {
   check(`a 100-column terminal still shows the repair action and its precondition (${lang})`,
     REPAIR_POINTS[lang].every(point => painted.includes(point)))
 }
+
+// 10. The other half of the start witness: a claim whose published start is an
+// hour away from the pid's real start is a REUSED pid and must not be read as
+// an owner — this is what a wall-clock `startedAt` looks like after a restart.
+// The damage rows above may have left the path hostile, so the ledger is
+// repaired first; nothing runs after this block.
+writeRaw([])
+writeRaw([{ pid: process.pid, startedAt: ownStart - 3_600_000, sessionIds: ['stale-self'] }])
+check('a record for our own pid whose start is an hour off is not read as ours',
+  readSessionOwners().get('stale-self') === undefined)
 
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`)
