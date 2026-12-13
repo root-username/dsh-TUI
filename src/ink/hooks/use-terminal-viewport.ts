@@ -1,6 +1,7 @@
 import { useCallback, useContext, useLayoutEffect, useRef } from 'react'
 import { TerminalSizeContext } from '../components/TerminalSizeContext.js'
 import type { DOMElement } from '../dom.js'
+import { scrollbackRowsOf } from '../scrollback-rows.js'
 
 type ViewportEntry = {
   /**
@@ -87,7 +88,7 @@ export function useTerminalViewport(): [
     // "visible" here (animation keeps ticking) but its row is treated as
     // scrollback by log-update (content change → full reset → flicker).
     const cursorRestoreScroll = screenHeight > rows ? 1 : 0
-    const viewportY = Math.max(0, screenHeight - rows) + cursorRestoreScroll
+    const viewportY = Math.max(0, scrollbackRowsOf(screenHeight, rows, cursorRestoreScroll))
     const viewportBottom = viewportY + rows
     const visible = bottom > viewportY && absoluteTop < viewportBottom
 
