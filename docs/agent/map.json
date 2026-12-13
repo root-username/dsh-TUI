@@ -866,6 +866,9 @@
         },
         {
           "cmd": "pnpm verify:fold-seek-window"
+        },
+        {
+          "cmd": "pnpm verify:timeline-rail-settle"
         }
       ]
     },
