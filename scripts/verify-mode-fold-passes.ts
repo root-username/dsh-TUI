@@ -34,6 +34,7 @@ import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { SessionModeSpec } from '../src/sessionModes.js'
 import { createModeActions } from '../src/dsh-adapter/channel/mode-actions.js'
 import { derivePermissionModeIndex } from '../src/dsh-adapter/channel/mode-permission-actions.js'
+import { runningPresetOf } from '../src/dsh-adapter/presets.js'
 
 /** Twelve modes that all declare every atom: the real roster shape the fold
  *  cost scaled with, and the worst case for a predicate that folds per mode. */
@@ -67,6 +68,9 @@ function counted(events: SessionEvent[]): {
           }
         }
       }
+      // The preset projection walks the array backwards by index, so an index
+      // read is a log read too.
+      if (typeof property === 'string' && /^\d+$/.test(property)) iterations += 1
       return Reflect.get(target, property, receiver)
     },
   })
@@ -177,6 +181,23 @@ check('the permission-aware derivation is bounded and memoized', () => {
   probe2.reset()
   derivePermissionModeIndex(MODES, probe2.events, memo)
   assert.equal(probe2.iterations(), 0, 'a memo hit must not read the log')
+})
+
+// 6: the preset read behind every capability publish.
+check('the preset a session runs is read from the log once, not per publish', () => {
+  const presetEvents = history('workspace-write', 'ask')
+  presetEvents.push(event('agent-preset/selected', { agentPreset: 'liangshen' }))
+  const probe3 = counted(presetEvents)
+  const live = { header: {}, get seq() { return presetEvents.length }, snapshotEvents: () => probe3.events }
+  assert.equal(runningPresetOf(live), 'liangshen')
+  assert.ok(probe3.iterations() > 0, 'the first read must consult the log')
+  probe3.reset()
+  assert.equal(runningPresetOf(live), 'liangshen')
+  assert.equal(probe3.iterations(), 0, 'an unchanged log must not be re-read for the same preset')
+  presetEvents.push(event('agent-preset/selected', { agentPreset: 'other' }))
+  probe3.reset()
+  assert.equal(runningPresetOf(live), 'other')
+  assert.ok(probe3.iterations() > 0, 'a new preset event must invalidate the memo')
 })
 
 console.log(`mode fold passes: ${passed} checks passed`)

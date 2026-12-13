@@ -20,7 +20,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { AgentSetup } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { recordedModelRoute, type ModelRoute } from '../modelRoute.js'
-import { snapshotLiveSessionEvents } from './compat/liveSession.js'
+import { liveSessionOffset, snapshotLiveSessionEvents } from './compat/liveSession.js'
 import { readPersistedSession, type SessionReader } from './compat/persistence.js'
 import {
   resolveCompatiblePreset,
@@ -139,6 +139,11 @@ export async function resolvePersistedPreset(ctx: Context, sessionId: SessionId)
   }
 }
 
+/** Log offset → resolved preset, per live session. The session log is
+ *  append-only, so an unchanged offset means an unchanged answer; without it
+ *  every capability publish copies and re-walks the whole history. */
+const runningPresetMemo = new WeakMap<object, { offset: number; preset: string | undefined }>()
+
 /**
  * The preset a LIVE session runs, resolved from its own log (last
  * `agent-preset/selected` wins over the header). Used for fork-style creates
@@ -148,8 +153,13 @@ export async function resolvePersistedPreset(ctx: Context, sessionId: SessionId)
  * @returns The running preset id, or undefined when the log records none.
  */
 export function runningPresetOf(session: unknown): string | undefined {
+  const offset = liveSessionOffset(session)
+  const cached = runningPresetMemo.get(session as object)
+  if (cached !== undefined && cached.offset === offset) return cached.preset
   const header = (session as { header?: { agentPreset?: string } }).header ?? {}
-  return resolveRecordedPreset({ header, events: snapshotLiveSessionEvents(session) })
+  const preset = resolveRecordedPreset({ header, events: snapshotLiveSessionEvents(session) })
+  runningPresetMemo.set(session as object, { offset, preset })
+  return preset
 }
 
 /**
