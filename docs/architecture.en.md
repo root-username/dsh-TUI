@@ -169,6 +169,29 @@ protocol paths.
 Changes involving input, scrolling, mouse, cursor, resize, or cleanup must
 be checked in both modes, especially on narrow terminals and Windows ConPTY.
 
+### Inline reset
+
+When the frame shrinks below what is already on screen, inline mode clears the
+terminal (`ERASE_SCREEN` + cursor home) instead of drawing into the old
+geometry. The reset cannot unscroll: the rows the taller frame pushed above the
+fold stay there, so the repaint duplicates their tail by one copy per row. The
+duplication is bounded by the number of reset events — `scripts/verify-inline-shrink-to-fit.tsx`
+counts them in the bytes it wrote and asserts one copy per event — and it does
+not compound while the shrink/grow cycles repeat.
+
+Row heights are cached per row id, and every writer (the seek window, the mount
+window, sticky mode) keys on the same rule: a stale measurement is an entry with
+height `0`, never a deleted one, so "invalidated" and "never measured" stay
+distinguishable.
+
+### Renderer lookup
+
+Hooks that need to write to the terminal resolve the renderer instance from the
+stream they are rendering into (`useLiveInk()`), not from a process-wide
+singleton. Two roots in one process — a plugin host plus a preview, or two
+screens under different streams — therefore cannot paint into each other's
+stdout, and closing the older root cannot unbind the newer one.
+
 Text inputs declare a position and visibility through `useDeclaredCursor`.
 The renderer hides the native cursor before repainting, then positions and
 shows it at the end of the frame. Cursor-only moves keep it visible so the

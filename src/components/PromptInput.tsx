@@ -20,7 +20,8 @@ import type { DragEvent } from '../ink/events/drag-event.js'
 import { TerminalWriteContext } from '../ink/useTerminalNotification.js'
 import { setClipboard } from '../ink/termio/osc.js'
 import { noteAuxNumber } from '../ink/geometry-trace.js'
-import instances from '../ink/instances.js'
+import { useLiveInk } from '../ink/hooks/use-live-ink.js'
+import useApp from '../ink/hooks/use-app.js'
 import { stringWidth } from '../ink/stringWidth.js'
 import { truncateToWidth } from '../ink/truncateToWidth.js'
 import { getGraphemeSegmenter } from '../utils/intl.js'
@@ -1354,6 +1355,8 @@ export function PromptInput({
     }
   }, [])
   const { columns, rows: terminalRows } = useTerminalSize()
+  const liveInk = useLiveInk()
+  const { stdout: liveStdout } = useApp()
   React.useEffect(() => {
     // PromptInput self-detects double-clicks because its drag target resets
     // App's global chain. Geometry changed across resize, so the same screen
@@ -3061,7 +3064,7 @@ export function PromptInput({
       editorBusyRef.current = true
       void (async () => {
         try {
-          const outcome = await editInExternalEditor(value)
+          const outcome = await editInExternalEditor(value, liveStdout)
           // Session switches, clears, history restores, and unmount all
           // revoke this editor round-trip. Never write its old draft into a
           // newer composer after the terminal handoff returns.
@@ -4040,9 +4043,8 @@ export function PromptInput({
   React.useLayoutEffect(() => {
     if (windowStart !== prevWindowStartRef.current) {
       prevWindowStartRef.current = windowStart
-      const ink = instances.get(process.stdout) ?? instances.values().next().value
-      ink?.invalidatePrevFrame()
-      ink?.reanchorViewport()
+      liveInk?.invalidatePrevFrame()
+      liveInk?.reanchorViewport()
     }
   }, [windowStart])
   // useInput 的滚轮分支需要这份几何（它在这些派生之前注册）。
@@ -4288,9 +4290,8 @@ export function PromptInput({
   const prevContentRowsRef = React.useRef(contentRows)
   React.useLayoutEffect(() => {
     if (contentRows < prevContentRowsRef.current) {
-      const ink = instances.get(process.stdout) ?? instances.values().next().value
-      ink?.invalidatePrevFrame()
-      ink?.reanchorViewport()
+      liveInk?.invalidatePrevFrame()
+      liveInk?.reanchorViewport()
     }
     prevContentRowsRef.current = contentRows
   }, [contentRows])
@@ -4654,9 +4655,8 @@ export function PromptInput({
   React.useLayoutEffect(() => {
     if (floatersOpen === prevFloatersOpenRef.current) return
     prevFloatersOpenRef.current = floatersOpen
-    const ink = instances.get(process.stdout) ?? instances.values().next().value
-    ink?.invalidatePrevFrame()
-    ink?.reanchorViewport()
+    liveInk?.invalidatePrevFrame()
+    liveInk?.reanchorViewport()
   }, [floatersOpen])
 
   // 全屏编辑器的真实可见性同时受 expanded 与 prompt-slot suspension
@@ -4670,9 +4670,8 @@ export function PromptInput({
     prevExpandedRef.current = expanded
     if (editorVisible === prevEditorVisibleRef.current) return
     prevEditorVisibleRef.current = editorVisible
-    const ink = instances.get(process.stdout) ?? instances.values().next().value
-    ink?.invalidatePrevFrame()
-    ink?.reanchorViewport()
+    liveInk?.invalidatePrevFrame()
+    liveInk?.reanchorViewport()
   }, [editorVisible, expanded])
 
   // Feature turned off mid-session while the editor is up: withdraw the

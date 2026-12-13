@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/README.en.md">Docs</a> · <a href="docs/interaction.en.md">Keys and commands</a> · <a href="https://github.com/mkdir-username/dsh-TUI/releases">Releases</a> · <a href="LOCAL-FORK-NOTES.md">Fork notes</a>
+  <a href="docs/README.en.md">Docs</a> · <a href="docs/interaction.en.md">Keys and commands</a> · <a href="https://github.com/root-username/dsh-TUI/releases">Releases</a> · <a href="LOCAL-FORK-NOTES.md">Fork notes</a>
 </p>
 
 # dsh-TUI — a community fork
@@ -29,7 +29,7 @@ This repository is a community fork of
 line and carries the changes listed under [This fork](#this-fork) on top; upstream
 `v0.21.1` is not merged yet — see [Known limitations](#known-limitations). The fork
 has its own version line, npm release, installers and
-[issue tracker](https://github.com/mkdir-username/dsh-TUI/issues); upstream keeps
+[issue tracker](https://github.com/root-username/dsh-TUI/issues); upstream keeps
 its own.
 
 ## This fork
@@ -150,7 +150,7 @@ then `dsh-tui` (or its short alias `dst`).
 **This tree.** Clone with the submodule, build, and launch the workspace host.
 
 ```sh
-git clone --recurse-submodules https://github.com/mkdir-username/dsh-TUI
+git clone --recurse-submodules https://github.com/root-username/dsh-TUI
 cd dsh-TUI
 pnpm install --frozen-lockfile     # pnpm 11, Node 24
 pnpm build
@@ -179,7 +179,7 @@ do not add both packages to the same profile. The Windows one-click installer,
 <summary>Windows installer, updates, restart, safe mode</summary>
 
 **Windows one-click installer (x64).** Download `dsh-tui-setup-win-x64.exe` from
-this fork's [Releases](https://github.com/mkdir-username/dsh-TUI/releases) and run it.
+this fork's [Releases](https://github.com/root-username/dsh-TUI/releases) and run it.
 Per-user, no administrator, fully offline, no preinstalled Node or DSH.
 
 **Prerequisites.** [Node.js](https://nodejs.org/en) and
@@ -1454,7 +1454,7 @@ scripts. `lib/types/` is ignored generated output — edit `src/`, never `lib/`.
 <details>
 <summary>Working on this fork</summary>
 
-- **Remotes.** `mine` = `mkdir-username/dsh-TUI` (personal, public since
+- **Remotes.** `mine` = `root-username/dsh-TUI` (personal, public since
   2026-11-12; every push is immediately visible). `origin` = `ccch1mneyyy/dsh-TUI`,
   read-only for us — fetch and merge mainstream from it, never push.
 - **Branches.** Work in a worktree, not on a branch created inside the main
