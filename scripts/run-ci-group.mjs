@@ -575,6 +575,14 @@ const GROUPS = {
 // answer-field 核心同一套码点步进——⌫/Del/←/→ 不得把 emoji 拆成孤立代理项
 // （查询会渲染成替换符且再也匹配不上），括号粘贴压平且不提交。
     ["verify-chat-search-editing", ['node', '--import', 'tsx/esm', 'scripts/verify-chat-search-editing.tsx']],
+// Two roots in one process: a component must resolve the renderer of the stream
+// it renders to, not `process.stdout`'s. The oracle mounts two roots on distinct
+// fake streams and drives the actions Chat takes through the resolved renderer —
+// Ctrl+L, `clearScrollbackAndRedraw`, the hyperlink handler — asserting each one
+// stays on its own stream while the removed lookup repaints the sibling. Also
+// bans the `instances.get(process.stdout)` pattern across `src/`, so a new call
+// site cannot slip in without a second root to expose it.
+    ["verify-two-root-ownership", ['node', '--import', 'tsx/esm', 'scripts/verify-two-root-ownership.tsx']],
 // 注：verify-permission-modes 不在此登记。该脚本在基线（dd413712）上本就有
 // 22 处失败（Shift+Tab 循环相关的动态 preset / 官方命令路径整段未过），
 // 与本次改动无关；把它放进阻塞组会直接红掉 input-terminal。等脚本自身修好

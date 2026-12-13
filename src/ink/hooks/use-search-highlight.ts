@@ -1,6 +1,6 @@
-import { useContext, useMemo } from 'react'
-import StdinContext from '../components/StdinContext.js'
+import { useMemo } from 'react'
 import type { DOMElement } from '../dom.js'
+import useApp from './use-app.js'
 import instances from '../instances.js'
 import type { MatchPosition } from '../render-to-screen.js'
 
@@ -37,8 +37,10 @@ export function useSearchHighlight(): {
     } | null,
   ) => void
 } {
-  useContext(StdinContext) // anchor to App subtree for hook rules
-  const ink = instances.get(process.stdout)
+  // The highlight is drawn by the renderer that owns this component's output,
+  // not by whichever root happens to sit on process.stdout.
+  const { stdout } = useApp()
+  const ink = instances.get(stdout)
   return useMemo(() => {
     if (!ink) {
       return {
