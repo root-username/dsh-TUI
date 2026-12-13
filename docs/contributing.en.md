@@ -660,6 +660,16 @@ guide owns detailed contracts such as the toolchain and verification matrix.
   frame-coalesced emitter so `version` advances and subscribers are notified.
 - Keep long-session memory bounded. Do not remove transcript folding, replay
   coalescing, virtualization, or cache limits without a measured replacement.
+- Cost of a transcript interaction is bounded by the viewport, not by the
+  distance travelled. Scrolling, revealing the fold, and seeking a folded row
+  each mount a viewport-sized window; `pnpm verify:interaction-budget` fails
+  when any of them widens, and `pnpm verify:fold-seek-window` covers the
+  reveal-then-seek pair a timeline-rail click performs. A seek that mounted the
+  interval up to its target cost 0.82 s on a 6k-row session, so an upstream
+  merge touching `src/components/MessageList.tsx`,
+  `src/components/TimelineRail.tsx` or `src/screens/timelineTurns.ts` runs both
+  gates before it lands, and `pnpm release --go` runs them before a tag exists
+  when the range touches that surface.
 - Agent replacements such as resume and rewind must reset all session-scoped
   projections together. Model-route changes preserve the agent/session and do
   not reset history, pending messages, or loaded context. Audit rows, goals, todos,

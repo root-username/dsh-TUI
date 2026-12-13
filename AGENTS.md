@@ -94,6 +94,8 @@ The repository **has no root-level `test` or `lint` scripts** — do not claim t
 
 Incoming upstream work never outranks ours. When a release from `ccch1mneyyy/dsh-TUI` conflicts with a fork patch or behavior, the fork side stays and upstream adapts: a merge may drop an upstream nuance, never a fork feature. Removing superseded fork code is an explicit decision, with evidence that the upstream replacement is equivalent or better. Upstream fixes are welcome as long as every fork behavior stays intact.
 
+A merge of upstream work is not done until the transcript interaction budget is proven: run `pnpm verify:interaction-budget` and `pnpm verify:fold-seek-window` when the merge touches `src/components/MessageList.tsx`, `src/components/TimelineRail.tsx` or `src/screens/timelineTurns.ts`. Upstream introduced the mount-window widening this rule exists for (`7b425de2`): correct on short sessions, a 0.82 s freeze on a real one.
+
 ## Conventions and hard rules
 
 - **Language**: English only. Never author CJK — not in code, comments, check labels, fixtures, identifiers, documentation, or localized product copy — and never mirror a string into a second language. `en` is the source of truth for every UI string; a translation is optional data that nobody is required to add or maintain. Existing Chinese text in the tree is frozen legacy data: a change never extends it, and a passage you rewrite becomes English. Machine tokens that tooling matches literally, such as the `固定窗:<category>` sleep tags read by `verify:fixed-window`, are never translated. Retranslating or deleting the legacy Chinese set is its own task, not a side effect of an edit that happens to pass through it.

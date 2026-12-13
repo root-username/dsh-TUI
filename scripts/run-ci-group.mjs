@@ -142,6 +142,10 @@ const GROUPS = {
 // history and seeks it: the seek mounts the target plus a viewport, never the
 // interval up to the window it left (4500 rows, 0.82 s before this gate).
     ['verify-fold-seek-window', ['node', '--import', 'tsx/esm', 'scripts/verify-fold-seek-window.tsx']],
+// Interaction budget for a long transcript: scroll burst, folded seek, measured
+// seek, fold reveal and fold away each stay inside a viewport-sized mount
+// window (6000 rows / 1500 turns). A widen on any of them is a 0.5-1 s commit.
+    ['verify-transcript-interaction-budget', ['node', '--import', 'tsx/esm', 'scripts/verify-transcript-interaction-budget.tsx']],
 // 流式平滑揭示回归（dsh-tui.smoothStreaming）：调度器步进/游标生命周期
 // （追加保游标、替换 snap、追平不再重打）+ MessageList 集成（流式行/
 // 非流式 fresh 行渐进揭示、回放行直出、开关关闭直出）+ 组件契约

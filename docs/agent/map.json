@@ -837,6 +837,39 @@
       ]
     },
     {
+      "id": "transcript-window",
+      "keywords": [
+        "transcript",
+        "virtualization",
+        "mount window",
+        "seek",
+        "reveal",
+        "rail",
+        "timeline",
+        "freeze",
+        "lag",
+        "тормозит",
+        "фриз",
+        "зависает",
+        "свёрнутая история",
+        "виртуализация"
+      ],
+      "paths": [
+        "src/components/MessageList.tsx",
+        "src/components/TimelineRail.tsx",
+        "src/screens/timelineTurns.ts"
+      ],
+      "doc": "docs/interaction.en.md",
+      "gates": [
+        {
+          "cmd": "pnpm verify:interaction-budget"
+        },
+        {
+          "cmd": "pnpm verify:fold-seek-window"
+        }
+      ]
+    },
+    {
       "id": "scripts-harness",
       "keywords": [
         "script",
