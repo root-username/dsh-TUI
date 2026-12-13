@@ -138,6 +138,10 @@ const GROUPS = {
     ['verify-markdown-typed-decoration', ['node', '--import', 'tsx/esm', 'scripts/verify-markdown-typed-decoration.tsx']],
     ['verify-text-viewport-paint', ['node', '--import', 'tsx/esm', 'scripts/verify-text-viewport-paint.ts']],
     ['verify-tool-history-window', ['node', '--import', 'tsx/esm', 'scripts/verify-tool-history-window.tsx']],
+// A rail click on a turn folded behind the recent-rows window reveals the
+// history and seeks it: the seek mounts the target plus a viewport, never the
+// interval up to the window it left (4500 rows, 0.82 s before this gate).
+    ['verify-fold-seek-window', ['node', '--import', 'tsx/esm', 'scripts/verify-fold-seek-window.tsx']],
 // 流式平滑揭示回归（dsh-tui.smoothStreaming）：调度器步进/游标生命周期
 // （追加保游标、替换 snap、追平不再重打）+ MessageList 集成（流式行/
 // 非流式 fresh 行渐进揭示、回放行直出、开关关闭直出）+ 组件契约

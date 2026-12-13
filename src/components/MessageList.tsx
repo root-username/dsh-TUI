@@ -1267,8 +1267,26 @@ export function MessageList({
   if (forceMountRowId !== undefined && forceMountRowId !== null) {
     const idx = visibleRows.findIndex(row => row.id === forceMountRowId)
     if (idx !== -1) {
-      start = Math.min(start, idx)
-      end = Math.max(end, idx + 1)
+      if (idx < start) {
+        // Seeking ABOVE the window: mount the target and the content a
+        // viewport covers under it, never the interval up to the current
+        // window. The seek lands on the target's OWN measured top
+        // (scrollToElement), so the rows in between only fill the spacer and
+        // measure when the user scrolls into them; mounting them bridged the
+        // gap and made a rail click on an old turn a 4500-row commit (0.82 s
+        // of blocked main thread on a 6k-row session).
+        let band = idx + 1
+        let covered = Math.min(viewport, termRows) + OVERSCAN_LINES - heightOf(visibleRows[idx]!)
+        while (band < visibleRows.length && covered > 0) {
+          covered -= heightOf(visibleRows[band]!)
+          band++
+        }
+        start = idx
+        end = band
+      } else {
+        start = Math.min(start, idx)
+        end = Math.max(end, idx + 1)
+      }
     }
   }
   // The failure footnote is row content, not a seek request. Pinning its

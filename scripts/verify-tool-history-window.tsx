@@ -141,7 +141,8 @@ for (const fullscreen of [true, false]) {
     exitOnCtrlC: false, patchConsole: false,
   })
   try {
-    assert.ok(await settled(() => mounted.has(0) && mounted.has(rows.length - 1)), 'the seek mounted both ends')
+    assert.ok(await settled(() => mounted.has(0)), 'the seek mounted its target')
+    assert.ok(mounted.size < 50, `the seek mounted ${mounted.size} rows of ${rows.length}`)
     app.rerender(list(null))
     assert.ok(await settled(() => mounted.has(rows.length - 1) && mounted.size < 50),
       `clearing the seek kept ${mounted.size} transcript rows mounted`)
