@@ -23,6 +23,7 @@ const [
   { Markdown },
   { getActiveTheme },
   accent,
+  figures,
   chalkModule,
 ] = await Promise.all([
   import('node:assert/strict'),
@@ -35,10 +36,12 @@ const [
   import('../src/components/Markdown.js'),
   import('../src/theme.js'),
   import('../src/terminal-utils/accent.js'),
+  import('../src/terminal-utils/figures.js'),
   import('chalk'),
 ])
 const assert = assertModule.default
 const { ACCENT_MARKS, readAccent } = accent
+const { BLACK_CIRCLE } = figures
 
 const theme = getActiveTheme()
 const WIDTH = 60
@@ -84,6 +87,11 @@ check('vocabulary: three markers, three distinct kinds, one-cell glyphs', () => 
   assert.equal(new Set(ACCENT_MARKS.map(mark => mark.marker)).size, 3)
   assert.deepEqual([...ACCENT_MARKS.map(mark => mark.kind)].sort(), ['error', 'success', 'warning'])
   for (const mark of ACCENT_MARKS) assert.equal(stringWidth(mark.glyph), 1, `${mark.glyph} is one cell`)
+  // The assistant row already prints its own bullet; an accent glyph equal to it
+  // reads as a stray duplicate dot instead of a status.
+  for (const mark of ACCENT_MARKS) {
+    assert.notEqual(mark.glyph, BLACK_CIRCLE, `${mark.glyph} is not the row bullet`)
+  }
 })
 
 check('detect: marker opens the line', () => {
@@ -131,12 +139,12 @@ check('paint: bold phrase keeps bold on top of the hue', () => {
 
 check('paint: marker wrapped in bold is still recognized', () => {
   const shot = snap(<Markdown>{'**🟢 Execution 0% — no edits yet.**'}</Markdown>)
-  assert.ok(shot.rows[0]?.startsWith('●'), `glyph replaces the emoji: ${shot.rows[0]}`)
+  assert.ok(shot.rows[0]?.startsWith('✓'), `glyph replaces the emoji: ${shot.rows[0]}`)
 })
 
 check('paint: blockquote accent line is painted', () => {
   const shot = snap(<Markdown>{'> 🟢 **Execution 0% — no edits yet.**'}</Markdown>)
-  assert.ok(shot.rows[0]?.includes('●'), `glyph present: ${shot.rows[0]}`)
+  assert.ok(shot.rows[0]?.includes('✓'), `glyph present: ${shot.rows[0]}`)
 })
 
 // ── things that must not change ─────────────────────────────────────────────
@@ -145,7 +153,7 @@ check('untouched: fenced code keeps every marker', () => {
   const shot = snap(<Markdown>{'```\n🟢 **not an accent**\n```'}</Markdown>)
   const text = shot.rows.join('\n')
   assert.ok(text.includes('🟢'), 'marker survives inside a code fence')
-  assert.ok(!text.includes('●'), 'no glyph inside a code fence')
+  assert.ok(!text.includes('✓'), 'no glyph inside a code fence')
 })
 
 check('untouched: mid-sentence marker', () => {
@@ -160,7 +168,7 @@ check('untouched: plain message renders as before', () => {
 
 check('narrow terminal: no overflow, glyph stays one cell', () => {
   const shot = snap(<Markdown>{'🟢 **Execution 0% — no edits yet.**'}</Markdown>, 24)
-  assert.ok(shot.rows[0]?.includes('●'))
+  assert.ok(shot.rows[0]?.includes('✓'))
   for (const row of shot.rows) assert.ok(stringWidth(row) <= 24, `row fits: ${JSON.stringify(row)}`)
 })
 

@@ -37,7 +37,7 @@ export interface AccentMark {
  * (scripts/verify-highlight-accent.tsx cross-checks both).
  */
 export const ACCENT_MARKS: readonly AccentMark[] = [
-  { marker: '\u{1F7E2}', kind: 'success', glyph: '\u25CF' }, // 🟢 → ●
+  { marker: '\u{1F7E2}', kind: 'success', glyph: '\u2713' }, // 🟢 → ✓
   { marker: '\u{1F534}', kind: 'error', glyph: '\u25B2' }, // 🔴 → ▲
   { marker: '\u{1F7E1}', kind: 'warning', glyph: '\u25C6' }, // 🟡 → ◆
 ]
