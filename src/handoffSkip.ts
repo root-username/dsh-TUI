@@ -11,6 +11,17 @@
  * every later turn until `/hs --off`. A missing, unreadable or expired file is
  * `off`: the controller must never be silenced by a stale token.
  *
+ * Both modes silence every Stop ping, not just the handoff controller: a turn
+ * the owner asked to read first must not be pushed into work by a neighbour
+ * gate either.
+ *
+ * The TTL distinguishes who asked. A manual `/hs` writes `once` with the long
+ * ceiling below; a trigger word (`/ss`, `//`, `/simple`, `/?`) asks for a quick
+ * summary, so its token lives {@link TRIGGER_TTL_SEC} — a turn still working
+ * when it ends is judged by the full flow instead of escaping it. The DSH
+ * adapter reads the same token to decide whether the prompt's trigger word
+ * still stands.
+ *
  * The hook half is `~/.claude/hooks/_hs-mode.sh`; both sides read this format.
  */
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -37,6 +48,11 @@ export type HandoffSkipTrigger = '// tail' | '// alone' | '/ss' | '/simple' | '/
 export const HANDOFF_SKIP_DIR = join(homedir(), '.claude', '.state', 'hs-mode')
 /** A one-shot token outlives a turn by orders of magnitude, never a day. */
 export const ONCE_TTL_SEC = 2 * 60 * 60
+/**
+ * How long a trigger word's promise of a summary stands. Past it the turn is
+ * work, and the Stop hooks judge it like any other (owner's 35 s, 2026-12-13).
+ */
+export const TRIGGER_TTL_SEC = 35
 // Session ids are uuids; a dash-only body keeps `..` and slashes out of the path.
 const SAFE_ID = /^[0-9a-f][0-9a-f-]{7,63}$/u
 
@@ -65,7 +81,13 @@ export function readHandoffSkip(sessionId: string | undefined, now: number = Dat
   }
 }
 
-export function writeHandoffSkip(sessionId: string | undefined, mode: 'once' | 'on', now: number = Date.now(), dir: string = HANDOFF_SKIP_DIR): boolean {
+export function writeHandoffSkip(
+  sessionId: string | undefined,
+  mode: 'once' | 'on',
+  now: number = Date.now(),
+  dir: string = HANDOFF_SKIP_DIR,
+  ttlSec: number = ONCE_TTL_SEC,
+): boolean {
   const path = handoffSkipPath(sessionId, dir)
   if (path === undefined) return false
   try {
@@ -73,12 +95,17 @@ export function writeHandoffSkip(sessionId: string | undefined, mode: 'once' | '
     // A hook may read at any instant: write a sibling and rename, so it never
     // sees half a file.
     const temp = `${path}.${process.pid}.tmp`
-    writeFileSync(temp, `${mode}\n${mode === 'once' ? Math.floor(now / 1000) + ONCE_TTL_SEC : 0}\n`, { mode: 0o600 })
+    writeFileSync(temp, `${mode}\n${mode === 'once' ? Math.floor(now / 1000) + ttlSec : 0}\n`, { mode: 0o600 })
     renameSync(temp, path)
     return true
   } catch {
     return false
   }
+}
+
+/** The token a trigger word arms: one turn long, and only as long as a summary would take. */
+export function armTriggerHandoffSkip(sessionId: string | undefined, now: number = Date.now(), dir: string = HANDOFF_SKIP_DIR): boolean {
+  return writeHandoffSkip(sessionId, 'once', now, dir, TRIGGER_TTL_SEC)
 }
 
 export function clearHandoffSkip(sessionId: string | undefined, dir: string = HANDOFF_SKIP_DIR): void {

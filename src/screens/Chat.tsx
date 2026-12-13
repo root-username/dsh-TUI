@@ -59,7 +59,15 @@ import { useBackendChannels } from './chat/useBackendChannels.js'
 import { backendModeStatus as modeStatus, backendPermissionCommand, parseMcpCommand } from './chat/backendCommands.js'
 import { PermissionStore, type PermissionPanelSource } from '../channel/permissions.js'
 import { goalStatusLines, parseGoalCommand } from '../channel/goal-command.js'
-import { clearHandoffSkip, handoffSkipTrigger, readHandoffSkip, writeHandoffSkip, type HandoffSkipMode } from '../handoffSkip.js'
+import {
+  armTriggerHandoffSkip,
+  clearHandoffSkip,
+  handoffSkipTrigger,
+  readHandoffSkip,
+  TRIGGER_TTL_SEC,
+  writeHandoffSkip,
+  type HandoffSkipMode,
+} from '../handoffSkip.js'
 import { AskUserQuestionPanel } from '../components/questions/AskUserQuestionPanel.js'
 import { ApprovalPanel } from '../components/approvals/ApprovalPanel.js'
 import { ExtensionDialog } from '../components/ExtensionDialog.js'
@@ -784,14 +792,30 @@ export function Chat({
    * a toast naming the marker — instead of a turn that simply never got
    * checked. Model-bound submits only: a local command opens no turn, and a
    * `once` token armed for one would silence the NEXT Stop instead of its own.
+   *
+   * The token lives {@link TRIGGER_TTL_SEC}: a trigger word asks for a summary,
+   * and a turn still working past that window is work, so the Stop hooks judge
+   * it. The chip has to follow the token — an indicator that outlives it would
+   * promise a silence the hooks no longer honour.
    */
+  const hsChipTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+  React.useEffect(() => () => {
+    if (hsChipTimer.current !== null) clearTimeout(hsChipTimer.current)
+  }, [])
   const armHandoffSkipFor = (text: string): void => {
     if (handoffSkip !== 'off') return
     const trigger = handoffSkipTrigger(text)
     if (trigger === undefined) return
-    if (!writeHandoffSkip(hsSessionId, 'once')) return
+    if (!armTriggerHandoffSkip(hsSessionId)) return
     setHandoffSkip('once')
     channel.notify(t('hs-armed-trigger', { trigger }), { color: 'warning', timeoutMs: 4000 })
+    if (hsChipTimer.current !== null) clearTimeout(hsChipTimer.current)
+    hsChipTimer.current = setTimeout(() => {
+      hsChipTimer.current = null
+      // A manual `/hs` writes the long ceiling and wins: only drop the chip when
+      // the file itself says the window has passed.
+      if (readHandoffSkip(hsSessionId) === 'off') setHandoffSkip('off')
+    }, (TRIGGER_TTL_SEC + 1) * 1000)
   }
   const [handle, setHandle] = React.useState<ScrollBoxHandle | null>(null)
   /**
