@@ -196,3 +196,75 @@ export function textOf(data) {
     .filter((line) => line.length > 0)
     .join('\n')
 }
+
+export function definitions() {
+  return {
+    fires: 'compaction/start events paired with compaction/end by compactionId',
+    sessions: 'session files in the window that contain at least one complete cycle',
+    contextAtFireTotal: 'sum of contextAtFire over all cycles — the denominator of the frequency metric',
+    trigger: 'auto when data.turn is a number, manual when null',
+    contextAtFire: 'input+cacheRead of the last assistant/message before the start',
+    floorP50: 'median input+cacheRead of the first assistant/message after each automatic cycle',
+    overshootP90: 'nearest-rank p90 of contextAtFire minus the configured threshold, automatic cycles only',
+    cyclesPerMillionContextTokens: 'cycles divided by (sum of contextAtFire / 1e6) — the only comparable frequency unit',
+    rereadRateAfter: 'share of read calls in the 10 calls after a cycle that repeat an earlier identical call',
+    rereadRateControl: 'the same share in the 10 calls before the same cycle',
+    actionRepeatAfter: 'the same share for non-read tool calls — a re-executed action is the expensive duplicate',
+    windowGranularity: '--since filters session files by mtime; events inside a file are not re-filtered',
+    correctiveReplies: 'user/message with source.kind=user after a cycle matching a correction keyword — heuristic, count only',
+  }
+}
+
+export function buildReport(files, options) {
+  const runZstd = options.runZstd
+  const reports = []
+  const recovery = { afterCalls: 0, afterRepeats: 0, controlCalls: 0, controlRepeats: 0, actionCalls: 0, actionRepeats: 0, corrective: 0 }
+  for (const file of files) {
+    const { events } = readSessionLog(file, runZstd)
+    const metrics = sessionMetrics(events, { session: file, threshold: options.threshold })
+    if (metrics.cycles.length === 0) continue
+    const rec = recoveryMetrics(events, metrics.cycles)
+    recovery.afterCalls += rec.rereadAfter.calls
+    recovery.afterRepeats += rec.rereadAfter.repeats
+    recovery.controlCalls += rec.rereadControl.calls
+    recovery.controlRepeats += rec.rereadControl.repeats
+    recovery.actionCalls += rec.actionAfter.calls
+    recovery.actionRepeats += rec.actionAfter.repeats
+    recovery.corrective += rec.correctiveReplies
+    reports.push(metrics)
+  }
+  const report = aggregate(reports)
+  report.contextAtFireTotal = reports.reduce((sum, item) => sum + item.contextAtFireTotal, 0)
+  report.rereadRateAfter = recovery.afterCalls === 0 ? null : recovery.afterRepeats / recovery.afterCalls
+  report.rereadRateControl = recovery.controlCalls === 0 ? null : recovery.controlRepeats / recovery.controlCalls
+  report.actionRepeatAfter = recovery.actionCalls === 0 ? null : recovery.actionRepeats / recovery.actionCalls
+  report.correctiveReplies = recovery.corrective
+  return { report, definitions: definitions() }
+}
+
+function parseArgs(argv) {
+  const out = { sinceMs: Date.now() - 30 * 86400 * 1000, threshold: 199229, json: false }
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index]
+    if (arg === '--json') out.json = true
+    else if (arg === '--since') out.sinceMs = Date.now() - Number(String(argv[++index]).replace('d', '')) * 86400 * 1000
+    else if (arg === '--threshold') out.threshold = Number(argv[++index])
+  }
+  return out
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const options = parseArgs(process.argv.slice(2))
+  const root = `${process.env.HOME}/.dsh/sessions`
+  try {
+    const files = listSessionFiles(root, options.sinceMs)
+    const { report } = buildReport(files, { ...options, sinceMs: options.sinceMs })
+    if (options.json) console.log(JSON.stringify({ report, definitions: definitions() }, null, 2))
+    else console.table(report)
+  } catch (error) {
+    // A missing zstd or an unreadable session is an environment failure, not an
+    // empty corpus: say so on one line and exit non-zero instead of printing zeros.
+    console.error(`compaction-report: ${error.message}`)
+    process.exit(2)
+  }
+}

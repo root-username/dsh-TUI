@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseSessionText, readSessionLog, listSessionFiles, sessionMetrics, aggregate, recoveryMetrics } from './compaction-report.mjs'
+import { parseSessionText, readSessionLog, listSessionFiles, sessionMetrics, aggregate, recoveryMetrics, buildReport, definitions } from './compaction-report.mjs'
 
 const text = readFileSync(new URL('./compaction-fixtures/session-sample.jsonl', import.meta.url), 'utf8')
 
@@ -106,4 +106,28 @@ test('a read repeated from before the compaction still counts as a re-read', () 
   assert.deepEqual(r.rereadControl, { calls: 2, repeats: 0 })
   assert.deepEqual(r.actionAfter, { calls: 0, repeats: 0 })
   assert.equal(r.correctiveReplies, 1)
+})
+
+test('report merges per-session metrics with recovery counters and carries definitions', () => {
+  const { report, definitions: defs } = buildReport(['/fake/a.v4.jsonl.zstd'], {
+    sinceMs: 0,
+    threshold: 199229,
+    runZstd: () => [
+      JSON.stringify({ seq: 1, time: 1000, type: 'assistant/message', data: { usage: { inputTokens: 500, cacheReadTokens: 500 } } }),
+      JSON.stringify({ seq: 2, time: 2000, type: 'compaction/start', data: { compactionId: 'c1', turn: 0 } }),
+      JSON.stringify({ seq: 3, time: 3000, type: 'compaction/end', data: { compactionId: 'c1' } }),
+      JSON.stringify({ seq: 4, time: 4000, type: 'assistant/message', data: { usage: { inputTokens: 100, cacheReadTokens: 100 } } }),
+    ].join('\n'),
+  })
+  assert.equal(report.cycles, 1)
+  assert.equal(report.floorP50, 200)
+  assert.equal(report.contextAtFireTotal, 1000)
+  assert.match(defs.floorP50, /input\+cacheRead/)
+})
+
+test('empty corpus is a zeroed report, not a crash', () => {
+  const { report } = buildReport([], { sinceMs: 0, threshold: 199229 })
+  assert.equal(report.sessions, 0)
+  assert.equal(report.cycles, 0)
+  assert.equal(report.cyclesPerMillionContextTokens, null)
 })
