@@ -141,3 +141,58 @@ export function aggregate(reports) {
     rereadRateControl: null,
   }
 }
+
+// Cyrillic has no \b in JS: word boundaries are ASCII-only, so the edge is spelled out.
+const CORRECTION = /(?:^|[^а-яёa-z])(нет|не так|не трогай|не надо|остановись|стоп|вместо|наоборот|неверно|опять не|я же просил|stop|wrong|do not|don't|instead)(?:[^а-яёa-z]|$)/i
+
+export function recoveryMetrics(events, cycles, options = {}) {
+  const window = options.window ?? 10
+  const calls = events.filter((event) => event.type === 'tool/call')
+  const signature = (event) => `${event.data.name}:${JSON.stringify(event.data.arguments ?? '')}`
+  const earlier = new Map()
+  for (const call of calls) {
+    const key = signature(call)
+    earlier.set(key, earlier.get(key) ?? [])
+    earlier.get(key).push(call.seq)
+  }
+  const isRepeat = (call) => (earlier.get(signature(call)) ?? []).some((seq) => seq < call.seq)
+  const bucket = (list) => ({ calls: list.length, repeats: list.filter(isRepeat).length })
+  const after = []
+  const control = []
+  for (const cycle of cycles) {
+    after.push(...calls.filter((call) => call.seq > cycle.endedSeq).slice(0, window))
+    control.push(...calls.filter((call) => call.seq < cycle.startedSeq).slice(-window))
+  }
+  const corrective = events.filter(
+    (event) => event.type === 'user/message' && event.source === 'user' && cycles.some((cycle) => event.seq > cycle.endedSeq) && CORRECTION.test(textOf(event.data)),
+  )
+  const actionAfter = bucket(after.filter((call) => String(call.data.name ?? '') !== 'read'))
+  return {
+    rereadAfter: bucket(after.filter((call) => String(call.data.name ?? '') === 'read')),
+    rereadControl: bucket(control.filter((call) => String(call.data.name ?? '') === 'read')),
+    actionAfter,
+    correctiveReplies: corrective.length,
+    correctiveSamples: corrective.slice(0, 5).map((event) => textOf(event.data).slice(0, 120)),
+  }
+}
+
+export function textOf(data) {
+  if (typeof data.content === 'string') return data.content
+  if (typeof data.message === 'string') return data.message
+  // `summary` is the third text carrier: a checkpoint inside the span must come back too,
+  // otherwise the restore silently drops the thing it was meant to recover.
+  const parts = Array.isArray(data.content) ? data.content
+    : Array.isArray(data.message?.content) ? data.message.content
+      : Array.isArray(data.summary) ? data.summary
+        : []
+  return parts
+    .map((part) => {
+      if (typeof part.text === 'string') return part.text
+      // A tool call is part of what happened: dropping it restores the prose and
+      // silently loses the actions, which is the half that costs a re-run.
+      if (part.type === 'tool-call') return `→ ${part.name} ${JSON.stringify(part.arguments ?? {})}`
+      return ''
+    })
+    .filter((line) => line.length > 0)
+    .join('\n')
+}

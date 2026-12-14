@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseSessionText, readSessionLog, listSessionFiles, sessionMetrics, aggregate } from './compaction-report.mjs'
+import { parseSessionText, readSessionLog, listSessionFiles, sessionMetrics, aggregate, recoveryMetrics } from './compaction-report.mjs'
 
 const text = readFileSync(new URL('./compaction-fixtures/session-sample.jsonl', import.meta.url), 'utf8')
 
@@ -84,4 +84,26 @@ test('overshootP90 is nearest-rank, not the maximum', () => {
   }))
   const agg = aggregate([{ session: 's', cycles, autoFires: 10, manualFires: 0, floorP50: 1, contextAtFireTotal: 10000 }])
   assert.equal(agg.overshootP90, 9)
+})
+
+const call = (seq, name, args) => mk(seq, 'tool/call', { callId: `k${seq}`, name, arguments: args })
+const recoveryText = [
+  call(1, 'read', '{"file_path":"/a.ts"}'),
+  call(2, 'read', '{"file_path":"/b.ts"}'),
+  mk(3, 'compaction/start', { compactionId: 'c1', turn: 0 }),
+  mk(4, 'compaction/end', { compactionId: 'c1' }),
+  call(5, 'read', '{"file_path":"/a.ts"}'),
+  call(6, 'read', '{"file_path":"/c.ts"}'),
+  call(7, 'read', '{"file_path":"/c.ts"}'),
+  mk(8, 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'нет, не так: не трогай /a.ts' }] }),
+].join('\n')
+
+test('a read repeated from before the compaction still counts as a re-read', () => {
+  const events = parseSessionText(recoveryText).events
+  const m = sessionMetrics(events, { threshold: 1000 })
+  const r = recoveryMetrics(events, m.cycles)
+  assert.deepEqual(r.rereadAfter, { calls: 3, repeats: 2 })
+  assert.deepEqual(r.rereadControl, { calls: 2, repeats: 0 })
+  assert.deepEqual(r.actionAfter, { calls: 0, repeats: 0 })
+  assert.equal(r.correctiveReplies, 1)
 })
