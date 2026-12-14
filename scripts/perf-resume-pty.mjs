@@ -29,6 +29,8 @@ import { viewportLines } from './lib/term-test.mjs'
 // conversation when only byte timing is watched.
 const PROMPT = '\u276f'
 const WIZARD_TITLE = 'Welcome to dsh-TUI'
+/** The fullscreen button in the panel bar: only an open side panel draws it. */
+const PANEL_BAR = '\u2922'
 
 const argv = process.argv.slice(2)
 const flag = name => argv.indexOf(name)
@@ -38,6 +40,14 @@ const opt = (name, fallback) => {
 }
 const reps = Number(opt('--reps', '5'))
 const keep = flag('--keep') >= 0
+// `--toggle` measures the side-panel shortcut on the resumed session instead of
+// the resume itself: the reported symptom is that ⌘/ "does nothing" for seconds
+// on a loaded session and the column then flashes open and shut.
+const toggle = flag('--toggle') >= 0
+// `--scrollup <n>` parks the reader in the history with n wheel-up events before
+// the shortcut is measured. The panel's width change re-flows the transcript, so
+// the position of the reader decides which mount window it re-flows.
+const scrollUp = Number(opt('--scrollup', '0'))
 // `--tui-lib <dir>` swaps the installed package's build for a working tree's
 // `lib`, so the same probe measures before and after a source change.
 const tuiLib = opt('--tui-lib', undefined)
@@ -171,6 +181,9 @@ async function once(rep) {
   mkdirSync(sessionDir, { recursive: true })
   const copiedLog = join(sessionDir, 'session.v4.jsonl.zstd')
   copyFileSync(target.log, copiedLog)
+  // The drift verdict a real resume reads: it travels with the log, so a probe
+  // that dropped it would measure the first-ever scan instead of the resume.
+  if (existsSync(`${target.log}.drift-verified`)) copyFileSync(`${target.log}.drift-verified`, `${copiedLog}.drift-verified`)
   writeFileSync(join(sessionDir, 'session.lock'), '')
 
   const env = {
@@ -180,6 +193,10 @@ async function once(rep) {
     DSH_HOME: dshHome,
     DSH_TUI_TASK_NOTIFICATIONS: 'off',
     DSH_TELEMETRY_MODE: 'DISABLED',
+    // The measured shortcut is super+/; without the extended keyboard protocol
+    // the app sends/receives only the legacy Ctrl+_ byte and the key never
+    // matches the binding.
+    DSH_TUI_FORCE_EXTENDED_KEYS: '1',
     TERM: 'xterm-256color',
     NODE_ENV: 'production',
   }
@@ -250,6 +267,39 @@ async function once(rep) {
   const readyMs = Math.round(performance.now() - startedAt)
   const lastOutputMs = Math.round(lastByte - startedAt)
 
+  // ⌘/ latency, measured from the keypress to the panel bar on the screen. The
+  // marker is the fullscreen button the bar owns, so a widened chat alone does
+  // not count as an opened panel.
+  let toggleMs = null
+  let toggleCloseMs = null
+  let scrolledMs = null
+  let scrolledTo = null
+  if (toggle && adoptedOk && wizardClosed && promptOk) {
+    const quietAgain = () => waitUntil(() => performance.now() - lastByte > 400, 20_000)
+    // Kitty CSI-u is what a terminal with extended keys sends for super+/.
+    const shortcut = '\u001b[47;9u'
+    await quietAgain()
+    if (scrollUp > 0) {
+      const before = screen()
+      const startedScroll = performance.now()
+      for (let i = 0; i < scrollUp; i++) child.write('\u001b[<64;60;20M')
+      await quietAgain()
+      scrolledMs = Math.round(performance.now() - startedScroll)
+      scrolledTo = before === screen() ? 'unchanged' : 'moved'
+    }
+    const pressedAt = performance.now()
+    child.write(shortcut)
+    if (await waitUntil(() => screen().includes(PANEL_BAR), 120_000)) {
+      toggleMs = Math.round(performance.now() - pressedAt)
+      await quietAgain()
+      const closedAt = performance.now()
+      child.write(shortcut)
+      if (await waitUntil(() => !screen().includes(PANEL_BAR), 120_000)) {
+        toggleCloseMs = Math.round(performance.now() - closedAt)
+      }
+    }
+  }
+
   let toExit = 0
   let silentTailMs = 0
   let quitEchoed = false
@@ -292,6 +342,10 @@ async function once(rep) {
     logBytes,
     logUnchanged: logBytes === readFileSync(target.log).length,
     silentTailMs,
+    toggleMs,
+    toggleCloseMs,
+    scrolledMs,
+    scrolledTo,
   }
   const finalScreen = screen()
   const records = servers()
@@ -325,7 +379,7 @@ const quartile = (values, q) => {
   const sorted = [...values].sort((a, b) => a - b)
   return sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * q))]
 }
-for (const key of ['firstPaintMs', 'adoptMs', 'readyMs', 'acceptedInputMs', 'exitMs']) {
+for (const key of ['firstPaintMs', 'adoptMs', 'readyMs', 'acceptedInputMs', 'exitMs', ...(toggle ? ['toggleMs', 'toggleCloseMs'] : [])]) {
   const values = results.map(r => r[key]).filter(value => value !== null)
   if (values.length === 0) {
     console.log(`${key.padEnd(13)} (no accepted rep)`)
