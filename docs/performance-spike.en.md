@@ -58,6 +58,25 @@ only difference being the healer build:
 The fix is worth more than its own CPU: the log was read several times per
 resume, so every read paid the healer again.
 
+A second pass took the healer off the path. It still decompressed every frame of
+the log to re-learn that an *unchanged* file is still clean — 565 ms on 29 MB —
+and the strings it produced were garbage the projection paid for afterwards. The
+verdict is monotone: a frame that was clean stays clean, so only bytes appended
+since the last pass can carry a new drift row. The healer now records how many
+bytes it verified and the hash that vouches for them in a `.drift-verified`
+sidecar beside the log, and decodes only the tail.
+
+| Build | adopted | **prompt usable** |
+| --- | --- | --- |
+| healer that re-decodes the whole log | 6670 ms | 7405 ms |
+| healer that verifies only the new tail | 5233 ms | 6259 ms |
+
+Six interleaved runs on one clone of the release, three per build: 7304 / 6394 /
+6311 ms against 5243 / 5263 / 5193 ms, so the gap is not a warm-cache artefact.
+The scan alone goes 565 → 0 ms (untouched bytes) or 86 ms (one appended frame),
+measured by `scripts/probe-drift-heal-cost.tsx`; the rest of the end-to-end gain
+is the garbage that pass used to hand to the collector before the projection ran.
+
 ## What one read of the log costs
 
 Decomposed on the same 29.2 MB log (second run, warm page cache):
@@ -145,7 +164,7 @@ a regression of a few percent.
 
 | Zone | Verdict | Number | How it was measured |
 | --- | --- | --- | --- |
-| Drift healer | **fixed in TS** | 3547 → 503 ms; resume 15.1 → 7.9 s | PTY probe, A/B on a release clone |
+| Drift healer | **fixed in TS** | 3547 → 503 ms, then 565 → 0–86 ms per resume (only appended bytes are decoded); resume 15.1 → 7.9 → 6.3 s | PTY probe, A/B on a release clone |
 | Log read on resume | **fixed in TS** | one read of three; the ~1000 ms estimate is arithmetic on the read decomposition, not a measured end-to-end gain | `opens` counter, read decomposition |
 | Per-row frame term | **in progress in TS** | five counted sites removed (row probes 36006 → 12, height lookups 12000 → 0, two passes folded into one); slope 0.789 → ~0.52, target 0.25; the streaming path still costs 0.82 ms per 1000 rows | frame gate, element-read counters, profile inside the window |
 | Layout | **stays TS** | 245 ms of a 4737 ms synthetic open (5.2 %); yoga 0.2 % self in the hot frame | CPU profile inside the measurement window |
