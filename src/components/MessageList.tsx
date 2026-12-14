@@ -956,9 +956,12 @@ export function MessageList({
 
   // A width change reflows every row — all measurements are stale.
   const lastColumns = React.useRef(columns)
+  /** Heights zeroed by THIS render: sparse (one row's content) or wide (all of them). */
+  let invalidatedHeights = 0
   if (lastColumns.current !== columns) {
     lastColumns.current = columns
     for (const entry of heightsRef.current.values()) entry.height = 0
+    invalidatedHeights = heightsRef.current.size
     // Every cached meta carries the old column count in its globals string, so
     // nothing can match; dropping the map also releases the row objects.
     sigMetaRef.current.clear()
@@ -1056,7 +1059,7 @@ export function MessageList({
       // An unmounted row really paints the fallback spacer until it remounts.
       // Retaining an estimate must never skip the next fresh measurement.
       if (localRefs.current.has(row.id)) growingStreamNeedsMeasure = true
-      else if (!growingStream) cached.height = 0
+      else if (!growingStream) { cached.height = 0; invalidatedHeights += 1 }
       heightsVersionRef.current++
     }
   }
@@ -1270,12 +1273,40 @@ export function MessageList({
   // matters: the window ends right after it, so the scan starts at the tail
   // and stops at the first hit. Walking forward from the window end visited
   // every remaining row on every frame to reach the same answer.
-  for (let i = visibleRows.length - 1; i >= end; i--) {
-    if (visibleRows[i]!.streaming === true) continue
-    const rowId = visibleRows[i]!.id
-    if (heightsRef.current.get(rowId)?.height === 0) {
-      end = i + 1
-      break
+  //
+  // BUDGETED where it must be. The answer is a MOUNT, and one WIDE invalidation
+  // (a width change reflowing every row, Ctrl+O re-signing every tool row)
+  // marks the whole cache stale — then "the furthest stale row" is the tail and
+  // the window grows to everything between the reader and it: a 15000-row
+  // session mounted 1346 rows per side-panel toggle (0.65 s of Yoga in
+  // scripts/probe-panel-toggle-cost, seconds on real rows), which is the ⌘/
+  // hang the reader reports as a frozen shortcut. Re-measuring past one
+  // viewport of content buys nothing: those rows fall back to
+  // DEFAULT_ROW_HEIGHT as the spacer either way, and they re-measure when
+  // they scroll into the window, so a wide invalidation gets the same
+  // coverage budget the window itself has. A SPARSE one (a durable image, a
+  // tool result, a footnote arriving on an offscreen row) is not a reflow:
+  // mounting up to that row is what re-measures it, and the rows in between
+  // are the band the window spans anyway.
+  const tailStale = (() => {
+    for (let i = visibleRows.length - 1; i >= end; i--) {
+      const row = visibleRows[i]!
+      if (row.streaming === true) continue
+      if (heightsRef.current.get(row.id)?.height === 0) return i
+    }
+    return -1
+  })()
+  if (tailStale >= end) {
+    if (invalidatedHeights <= viewport) {
+      end = Math.max(end, tailStale + 1)
+    } else {
+      let budget = Math.min(viewport, termRows) + OVERSCAN_LINES
+      let extendTo = end
+      while (extendTo <= tailStale && budget > 0) {
+        budget -= heightOf(visibleRows[extendTo]!)
+        extendTo++
+      }
+      end = Math.max(end, extendTo)
     }
   }
   if (forceMountRowId !== undefined && forceMountRowId !== null) {
