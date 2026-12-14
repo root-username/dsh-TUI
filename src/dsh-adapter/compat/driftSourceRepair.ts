@@ -185,18 +185,20 @@ export function scanDriftSourcesInLog(log: string): { seq: number; index: number
 
 /** Rewrite only the source-less drift rows, under the kernel write lease. */
 export async function repairDriftSourcesInLog(log: string): Promise<DriftHealResult> {
-  // Unchanged bytes cannot have grown a drift row, and the sidecar proves it
-  // without a decode: one stat instead of the 538 ms a 29 MB log costs to
-  // decompress frame by frame.
-  const verified = readVerified(log)
-  let before: Stats
-  try { before = statSync(log) } catch { return { repaired: 0, skipped: 'absent' } }
-  if (verified !== undefined && verified.size === before.size && verified.mtimeMs === before.mtimeMs) {
-    return { repaired: 0, skipped: 'verified' }
-  }
   const guard = await lockGuard(dirname(log))
   if (!guard.held) return { repaired: 0, skipped: guard.reason }
   try {
+    // Unchanged bytes cannot have grown a drift row, and the sidecar proves it
+    // without a decode: one stat instead of the 538 ms a 29 MB log costs to
+    // decompress frame by frame. The decision stays under the lease: a writer
+    // that appended a row between an unlocked stat and this return would be
+    // left unhealed, and the lock costs nothing next to that.
+    const verified = readVerified(log)
+    let before: Stats
+    try { before = statSync(log) } catch { return { repaired: 0, skipped: 'absent' } }
+    if (verified !== undefined && verified.size === before.size && verified.mtimeMs === before.mtimeMs) {
+      return { repaired: 0, skipped: 'verified' }
+    }
     let buf: Buffer
     let mtimeMs: number
     // The stat belongs inside this try: a file that vanished between the read

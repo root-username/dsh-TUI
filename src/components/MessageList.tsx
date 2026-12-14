@@ -958,10 +958,19 @@ export function MessageList({
   const lastColumns = React.useRef(columns)
   /** Heights zeroed by THIS render: sparse (one row's content) or wide (all of them). */
   let invalidatedHeights = 0
+  /**
+   * A WIDE invalidation outlives the render that saw it. The zeros it leaves
+   * behind survive into the next render, which counts none, so a per-render
+   * count alone would classify the same stale tail as "sparse" one frame later
+   * and mount from the reader to it again. The flag therefore stays set until a
+   * render finds no stale row below the window, which is when the epoch is over.
+   */
+  const wideStaleRef = React.useRef(false)
   if (lastColumns.current !== columns) {
     lastColumns.current = columns
     for (const entry of heightsRef.current.values()) entry.height = 0
     invalidatedHeights = heightsRef.current.size
+    wideStaleRef.current = true
     // Every cached meta carries the old column count in its globals string, so
     // nothing can match; dropping the map also releases the row objects.
     sigMetaRef.current.clear()
@@ -1287,7 +1296,10 @@ export function MessageList({
   // coverage budget the window itself has. A SPARSE one (a durable image, a
   // tool result, a footnote arriving on an offscreen row) is not a reflow:
   // mounting up to that row is what re-measures it, and the rows in between
-  // are the band the window spans anyway.
+  // are the band the window spans anyway. Which of the two applies is a
+  // property of the STALE SET, not of this render's counter: the zeros a wide
+  // invalidation left behind are still there next frame, when nothing new is
+  // counted, so the decision rides wideStaleRef until the set drains.
   const tailStale = (() => {
     for (let i = visibleRows.length - 1; i >= end; i--) {
       const row = visibleRows[i]!
@@ -1297,9 +1309,10 @@ export function MessageList({
     return -1
   })()
   if (tailStale >= end) {
-    if (invalidatedHeights <= viewport) {
+    if (!wideStaleRef.current && invalidatedHeights <= viewport) {
       end = Math.max(end, tailStale + 1)
     } else {
+      wideStaleRef.current = true
       let budget = Math.min(viewport, termRows) + OVERSCAN_LINES
       let extendTo = end
       while (extendTo <= tailStale && budget > 0) {
@@ -1308,6 +1321,10 @@ export function MessageList({
       }
       end = Math.max(end, extendTo)
     }
+  } else {
+    // No stale row is left below the window: the wide epoch has drained (the
+    // reader scrolled through it, or nothing was cached past the viewport).
+    wideStaleRef.current = false
   }
   if (forceMountRowId !== undefined && forceMountRowId !== null) {
     const idx = visibleRows.findIndex(row => row.id === forceMountRowId)
