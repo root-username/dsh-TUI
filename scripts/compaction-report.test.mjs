@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { parseSessionText } from './compaction-report.mjs'
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, utimesSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { parseSessionText, readSessionLog, listSessionFiles } from './compaction-report.mjs'
 
 const text = readFileSync(new URL('./compaction-fixtures/session-sample.jsonl', import.meta.url), 'utf8')
 
@@ -26,4 +28,21 @@ test('auto and manual compactions are distinguishable by turn', () => {
   const manual = parseSessionText(JSON.stringify({ seq: 1, time: 1, type: 'compaction/start', data: { compactionId: 'b', turn: null } })).events[0]
   assert.equal(auto.turn, 0)
   assert.equal(manual.turn, null)
+})
+
+test('reader delegates decompression and parses the result', () => {
+  const { events, skippedLines } = readSessionLog('/fake/session.v4.jsonl.zstd', () => text)
+  assert.ok(events.length > 0)
+  assert.equal(skippedLines, 1)
+})
+
+test('discovery keeps only session logs newer than the window', () => {
+  const root = mkdtempSync(join(tmpdir(), 'sessions-'))
+  const oldDir = join(root, '--Users-me--', 'old'); mkdirSync(oldDir, { recursive: true })
+  const newDir = join(root, '--Users-me--', 'new'); mkdirSync(newDir, { recursive: true })
+  const oldFile = join(oldDir, 'session.v4.jsonl.zstd'); writeFileSync(oldFile, '')
+  const newFile = join(newDir, 'session.v4.jsonl.zstd'); writeFileSync(newFile, '')
+  const tenDaysAgo = Date.now() / 1000 - 10 * 86400
+  utimesSync(oldFile, tenDaysAgo, tenDaysAgo)
+  assert.deepEqual(listSessionFiles(root, Date.now() - 7 * 86400 * 1000), [newFile])
 })

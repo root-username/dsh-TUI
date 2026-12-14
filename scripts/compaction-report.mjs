@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process'
+import { readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+
 export function parseSessionText(text) {
   const events = []
   let skippedLines = 0
@@ -26,4 +30,34 @@ export function parseSessionText(text) {
     events.push(event)
   }
   return { events, skippedLines }
+}
+
+export function defaultRunZstd(file) {
+  const bin = process.env.ZSTD ?? '/opt/homebrew/bin/zstd'
+  const result = spawnSync(bin, ['-dc', '--', file], { maxBuffer: 512 * 1024 * 1024 })
+  if (result.error) throw new Error(`zstd failed for ${file}: ${result.error.message}`)
+  if (result.status !== 0) throw new Error(`zstd exited ${result.status} for ${file}: ${String(result.stderr).trim()}`)
+  return String(result.stdout)
+}
+
+export function readSessionLog(file, runZstd = defaultRunZstd) {
+  return parseSessionText(runZstd(file))
+}
+
+export function listSessionFiles(root, sinceMs) {
+  const out = []
+  for (const slug of readdirSync(root, { withFileTypes: true })) {
+    if (!slug.isDirectory()) continue
+    const slugDir = join(root, slug.name)
+    for (const session of readdirSync(slugDir, { withFileTypes: true })) {
+      if (!session.isDirectory()) continue
+      const file = join(slugDir, session.name, 'session.v4.jsonl.zstd')
+      try {
+        if (statSync(file).mtimeMs >= sinceMs) out.push(file)
+      } catch {
+        continue
+      }
+    }
+  }
+  return out.sort()
 }
