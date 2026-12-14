@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseSessionText, readSessionLog, listSessionFiles } from './compaction-report.mjs'
+import { parseSessionText, readSessionLog, listSessionFiles, sessionMetrics, aggregate } from './compaction-report.mjs'
 
 const text = readFileSync(new URL('./compaction-fixtures/session-sample.jsonl', import.meta.url), 'utf8')
 
@@ -45,4 +45,43 @@ test('discovery keeps only session logs newer than the window', () => {
   const tenDaysAgo = Date.now() / 1000 - 10 * 86400
   utimesSync(oldFile, tenDaysAgo, tenDaysAgo)
   assert.deepEqual(listSessionFiles(root, Date.now() - 7 * 86400 * 1000), [newFile])
+})
+
+const mk = (seq, type, data) => JSON.stringify({ seq, time: seq * 1000, type, data })
+const cycleText = [
+  mk(1, 'assistant/message', { usage: { inputTokens: 1000, cacheReadTokens: 1000 } }),
+  mk(2, 'compaction/start', { compactionId: 'c1', turn: 0 }),
+  mk(3, 'compaction/summary', { compactionId: 'c1', shadowedTokenCount: 5000, shadowedRange: { start: 1, end: 2 }, shadowedSeqs: [1, 2], summary: [{ type: 'text', text: 'x'.repeat(120) }] }),
+  mk(4, 'compaction/end', { compactionId: 'c1' }),
+  mk(5, 'assistant/message', { usage: { inputTokens: 300, cacheReadTokens: 700 } }),
+  mk(6, 'compaction/start', { compactionId: 'c2', turn: null }),
+  mk(7, 'compaction/end', { compactionId: 'c2' }),
+  mk(8, 'assistant/message', { usage: { inputTokens: 200, cacheReadTokens: 100 } }),
+].join('\n')
+
+test('two cycles stay separate, floor is the first message after each end', () => {
+  const m = sessionMetrics(parseSessionText(cycleText).events, { threshold: 199229 })
+  assert.equal(m.cycles.length, 2)
+  assert.equal(m.cycles[0].contextAtFire, 2000)
+  assert.equal(m.cycles[0].floorAfter, 1000)
+  assert.equal(m.cycles[0].overshoot, 2000 - 199229)
+  assert.equal(m.cycles[1].trigger, 'manual')
+  assert.equal(m.cycles[1].floorAfter, 300)
+  assert.equal(m.autoFires, 1)
+  assert.equal(m.manualFires, 1)
+})
+
+test('aggregate divides fires by the million tokens actually seen at fires', () => {
+  const m = sessionMetrics(parseSessionText(cycleText).events, { threshold: 199229 })
+  const agg = aggregate([m])
+  assert.equal(agg.cycles, 2)
+  assert.equal(agg.cyclesPerMillionContextTokens, 2 / ((2000 + 1000) / 1e6))
+})
+
+test('overshootP90 is nearest-rank, not the maximum', () => {
+  const cycles = Array.from({ length: 10 }, (_, index) => ({
+    compactionId: `c${index}`, trigger: 'auto', contextAtFire: 1000 + index, floorAfter: 1, overshoot: index + 1, startedSeq: index * 4, endedSeq: index * 4 + 1,
+  }))
+  const agg = aggregate([{ session: 's', cycles, autoFires: 10, manualFires: 0, floorP50: 1, contextAtFireTotal: 10000 }])
+  assert.equal(agg.overshootP90, 9)
 })
