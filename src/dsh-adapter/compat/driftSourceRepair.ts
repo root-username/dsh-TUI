@@ -8,9 +8,16 @@
  * always-empty session.lock, so file size is not ownership) and skips on
  * contention; an undecodable log is left alone — heal must never be the
  * first thrower, and never rewrite under an active writer.
+ *
+ * The verdict is monotone: a frame that was clean stays clean, so only bytes
+ * APPENDED since the last verified pass can carry a new drift row. A sidecar
+ * records how many bytes were verified and the hash that vouches for them,
+ * which turns a resume of a grown log from "decompress every frame again"
+ * (538 ms on 29 MB) into "hash the prefix, read the new tail".
  * @module
  */
-import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync, renameSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
@@ -19,10 +26,46 @@ import { RELEASE_DRIFT_HEADING } from '../release-drift.js'
 import { findSessionLogFileAnyEncoding, zstdFrames } from './sessionLog.js'
 
 const BACKUP_SUFFIX = '.bak-drift-repair'
+const VERIFIED_SUFFIX = '.drift-verified'
 const ZSTD_MAGIC = 0xfd2fb528
 
 /** Logs already found clean in this process, keyed by path + bytes + mtime. */
 const cleanLogs = new Set<string>()
+
+/** The byte prefix a previous pass verified clean, and the hash proving it. */
+export interface VerifiedPrefix {
+  readonly version: 1
+  readonly size: number
+  readonly mtimeMs: number
+  readonly sha256: string
+}
+
+const sha256Of = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
+
+/** Read the sidecar; anything unreadable or from another version is "no proof". */
+function readVerified(log: string): VerifiedPrefix | undefined {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(log + VERIFIED_SUFFIX, 'utf8'))
+    if (parsed === null || typeof parsed !== 'object') return undefined
+    const record = parsed as Record<string, unknown>
+    const { version, size, mtimeMs, sha256 } = record
+    if (version !== 1 || typeof size !== 'number' || typeof mtimeMs !== 'number' || typeof sha256 !== 'string') return undefined
+    return { version: 1, size, mtimeMs, sha256 }
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Record the whole file as verified. A failure only costs the next resume the
+ * full pass, so it stays quiet: heal must never be the first thrower.
+ */
+function writeVerified(log: string, bytes: Buffer): void {
+  try {
+    const marker: VerifiedPrefix = { version: 1, size: bytes.length, mtimeMs: statSync(log).mtimeMs, sha256: sha256Of(bytes) }
+    writeFileSync(log + VERIFIED_SUFFIX, JSON.stringify(marker))
+  } catch { /* the next pass re-verifies the whole log */ }
+}
 
 export interface DriftHealResult {
   readonly repaired: number
@@ -142,6 +185,15 @@ export function scanDriftSourcesInLog(log: string): { seq: number; index: number
 
 /** Rewrite only the source-less drift rows, under the kernel write lease. */
 export async function repairDriftSourcesInLog(log: string): Promise<DriftHealResult> {
+  // Unchanged bytes cannot have grown a drift row, and the sidecar proves it
+  // without a decode: one stat instead of the 538 ms a 29 MB log costs to
+  // decompress frame by frame.
+  const verified = readVerified(log)
+  let before: Stats
+  try { before = statSync(log) } catch { return { repaired: 0, skipped: 'absent' } }
+  if (verified !== undefined && verified.size === before.size && verified.mtimeMs === before.mtimeMs) {
+    return { repaired: 0, skipped: 'verified' }
+  }
   const guard = await lockGuard(dirname(log))
   if (!guard.held) return { repaired: 0, skipped: guard.reason }
   try {
@@ -162,6 +214,15 @@ export async function repairDriftSourcesInLog(log: string): Promise<DriftHealRes
     let parts: { frames: Buffer[]; plaintext?: string[] }
     try { parts = physicalLines(buf) } catch { return { repaired: 0, skipped: 'undecodable' }
     }
+    // How far an earlier pass already proved clean. The hash covers the bytes
+    // the marker counts, so a log rewritten underneath the marker (a migration,
+    // a repair by another release) falls back to the whole-file pass instead of
+    // trusting a stale offset. A plaintext log gets no prefix: its "frames" are
+    // lines, and a partially written line would not be a line at all.
+    const known = parts.plaintext === undefined && verified !== undefined && verified.size > 0
+      && verified.size <= buf.length && sha256Of(buf.subarray(0, verified.size)) === verified.sha256
+      ? verified.size
+      : 0
     // One pass, not two: the scan that answers "was anything repaired" is the
     // same pass that builds the output, and a frame with nothing to repair keeps
     // its original bytes. Recompressing every frame and discarding it cost 713
@@ -175,10 +236,19 @@ export async function repairDriftSourcesInLog(log: string): Promise<DriftHealRes
         chunks.push(Buffer.from(out.join('\n') + '\n'))
       }
     } else {
+      let offset = 0
       for (const frame of parts.frames) {
+        // A frame wholly below the verified prefix keeps its bytes untouched
+        // and is never decompressed: only what was appended can be poisoned.
+        if (offset + frame.length <= known) {
+          chunks.push(frame)
+          offset += frame.length
+          continue
+        }
         const text = zstdDecompressSync(frame).toString('utf8')
         const lines = text.split('\n').filter(line => line.length > 0)
         const { out, repaired: n } = rewriteLines(lines)
+        offset += frame.length
         if (n === 0) { chunks.push(frame); continue }
         repaired += n
         // Frame boundaries survive: the bounded reader caps per-frame output.
@@ -187,13 +257,16 @@ export async function repairDriftSourcesInLog(log: string): Promise<DriftHealRes
     }
     if (repaired === 0) {
       cleanLogs.add(memoKey)
+      writeVerified(log, buf)
       return { repaired: 0, skipped: 'clean' }
     }
     const backup = log + BACKUP_SUFFIX
     if (!existsSync(backup)) writeFileSync(backup, buf)
     const staged = log + '.tmp-drift-repair'
-    writeFileSync(staged, Buffer.concat(chunks))
+    const healed = Buffer.concat(chunks)
+    writeFileSync(staged, healed)
     renameSync(staged, log)
+    writeVerified(log, healed)
     return { repaired, backup }
   } finally {
     await guard.close()

@@ -8,8 +8,10 @@
  *
  * Both directions are asserted: a clean log reports `clean` and keeps its
  * bytes, a log that really carries a source-less drift row is still repaired.
- * A third case covers the memo's own failure mode: the same path with new bytes
- * (a drift row appended between two calls) must be healed, not skipped.
+ * A third case covers the persisted marker's own failure modes: the same path
+ * with new bytes (a drift row appended between two calls) must be healed, not
+ * skipped, and a marker whose hash does not cover the file it names is not
+ * trusted at all.
  *
  * Run: node --import tsx/esm scripts/verify-drift-repair-clean.tsx
  */
@@ -48,16 +50,28 @@ try {
   const second = await repairDriftSourcesInLog(cleanLog)
   console.log(`clean second ${JSON.stringify(second)}`)
   assert.equal(second.repaired, 0)
-  assert.equal(second.skipped, 'unchanged', 'a second pass over untouched bytes repeats no work')
+  assert.equal(second.skipped, 'verified', 'a verified log repeats no decode: the sidecar answers from one stat')
 
-  // The memo is keyed on the file's bytes, not on the session: a log that grew a
-  // drift row between two calls must not be skipped. A key that ignored length
-  // or mtime would answer `unchanged` here and leave the row unhealed.
+  // The sidecar is keyed on the file's identity, not on the session: a log that
+  // grew a drift row between two calls must not be skipped. A marker that
+  // answered for bytes it never saw would leave the row unhealed forever.
   appendFileSync(cleanLog, frame([driftRow(99)]))
   const afterAppend = await repairDriftSourcesInLog(cleanLog)
   console.log(`clean+drift  ${JSON.stringify(afterAppend)}`)
   assert.equal(afterAppend.repaired, 1, 'a log that changed between calls is healed again')
   assert.deepEqual(scanDriftSourcesInLog(cleanLog), [], 'the appended source-less row is repaired')
+
+  // Same length, different bytes: the hash, not the byte count, is what makes
+  // the prefix trustworthy, so a log rewritten underneath a marker is rescanned.
+  const forgedLog = join(dir, 'forged.v4.jsonl.zstd')
+  writeFileSync(forgedLog, Buffer.concat([frame([healthyRow(1)]), frame([driftRow(2)])]))
+  const forgedSize = readFileSync(forgedLog).length
+  writeFileSync(forgedLog + '.drift-verified', JSON.stringify({
+    version: 1, size: forgedSize, mtimeMs: 1, sha256: '0'.repeat(64),
+  }))
+  const forged = await repairDriftSourcesInLog(forgedLog)
+  console.log(`forged       ${JSON.stringify(forged)}`)
+  assert.equal(forged.repaired, 1, 'a marker whose hash does not cover the bytes is not trusted')
 
   const driftLog = join(dir, 'drift.v4.jsonl.zstd')
   writeFileSync(driftLog, Buffer.concat([
