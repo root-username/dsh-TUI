@@ -911,12 +911,14 @@ The command menu merges local commands with the DSH command registry. Type `/` t
 
 **Other**
 
-- `/hs` — silence the end-of-turn Stop hooks for the current step; `/hs --on`
-  silences every stop ping in this chat until `/hs --off`. A trigger word (`/ss`,
+- `/hc` — silence the end-of-turn Stop hooks for the current step; `/hc --off`
+  silences every stop ping in this chat until `/hc --on`. A trigger word (`/ss`,
   `//`, `/simple`, `/?`) arms the same one-step silence for 35 seconds — the
   window a summary fits in; a longer turn is judged as usual. DSH sessions only,
-  and the hook half lives outside this repository. A `⏸ hs` chip in the status
-  line shows the state.
+  and the hook half lives outside this repository. A `⏸ hc` chip in the status
+  line shows the state. While an external manager holds the chat, the chip
+  reads `⏸ hc managed`; `/hc --on` explains the override and keeps it intact.
+  Changes made outside the TUI appear without restarting.
 - `/update`, `/vim` — vim editing mode toggle, see "Editing keys".
 - `/terminal-setup`, `/connect`, `/help`, `/exit` — aliases `/quit`, `/q`.
 - `/kernel` — opens the kernel picker (the current kernel is ticked; every row

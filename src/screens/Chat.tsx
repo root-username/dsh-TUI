@@ -64,9 +64,10 @@ import {
   clearHandoffSkip,
   handoffSkipTrigger,
   readHandoffSkip,
+  readHandoffControl,
+  watchHandoffControl,
   TRIGGER_TTL_SEC,
   writeHandoffSkip,
-  type HandoffSkipMode,
 } from '../handoffSkip.js'
 import { AskUserQuestionPanel } from '../components/questions/AskUserQuestionPanel.js'
 import { ApprovalPanel } from '../components/approvals/ApprovalPanel.js'
@@ -770,25 +771,31 @@ export function Chat({
   }, [extensionShortcuts, channel])
   const [expanded, setExpanded] = React.useState(false)
   const [helpOpen, setHelpOpen] = React.useState(false)
-  // `/hs` (handoff-skip) is chat-scoped: the file is the Stop hooks' copy of
+  // `/hc` (handoff-control) is chat-scoped: the file is the Stop hooks' copy of
   // this fact, the state below is the footer's copy. `once` covers the turn in
   // progress, so the falling edge of `working` is what ends it — a token left
   // behind would silence the NEXT stop as well.
   const hsSessionId = channel.sessionRef?.sessionId ?? channel.agentId
-  const [handoffSkip, setHandoffSkip] = React.useState<HandoffSkipMode>(() => readHandoffSkip(hsSessionId))
-  React.useEffect(() => { setHandoffSkip(readHandoffSkip(hsSessionId)) }, [hsSessionId])
+  const [handoffControl, setHandoffControl] = React.useState(() => readHandoffControl(hsSessionId))
+  const handoffSkip = handoffControl.mode === 'on' ? 'off' : handoffControl.mode === 'off' ? 'on' : 'once'
+  const refreshHandoffControl = (): void => { setHandoffControl(readHandoffControl(hsSessionId)) }
+  React.useEffect(() => {
+    const refresh = (): void => { setHandoffControl(readHandoffControl(hsSessionId)) }
+    refresh()
+    return watchHandoffControl(hsSessionId, refresh)
+  }, [hsSessionId])
   const wasWorkingRef = React.useRef(channel.working)
   React.useEffect(() => {
     const was = wasWorkingRef.current
     wasWorkingRef.current = channel.working
-    if (!was || channel.working || handoffSkip !== 'once') return
+    if (!was || channel.working || readHandoffSkip(hsSessionId) !== 'once') return
     clearHandoffSkip(hsSessionId)
-    setHandoffSkip('off')
+    refreshHandoffControl()
   }, [channel.working, handoffSkip, hsSessionId])
   /**
    * A prompt carrying `//`, `/ss`, `/simple` or `/?` asks the Stop hooks for
-   * the same silence `/hs` arms. The hooks honour it either way; arming the
-   * token here is what makes it VISIBLE — the footer chip that `/hs` sets and
+   * the same silence `/hc` arms. The hooks honour it either way; arming the
+   * token here is what makes it VISIBLE — the footer chip that `/hc` sets and
    * a toast naming the marker — instead of a turn that simply never got
    * checked. Model-bound submits only: a local command opens no turn, and a
    * `once` token armed for one would silence the NEXT Stop instead of its own.
@@ -807,14 +814,14 @@ export function Chat({
     const trigger = handoffSkipTrigger(text)
     if (trigger === undefined) return
     if (!armTriggerHandoffSkip(hsSessionId)) return
-    setHandoffSkip('once')
-    channel.notify(t('hs-armed-trigger', { trigger }), { color: 'warning', timeoutMs: 4000 })
+    refreshHandoffControl()
+    channel.notify(t('hc-armed-trigger', { trigger }), { color: 'warning', timeoutMs: 4000 })
     if (hsChipTimer.current !== null) clearTimeout(hsChipTimer.current)
     hsChipTimer.current = setTimeout(() => {
       hsChipTimer.current = null
-      // A manual `/hs` writes the long ceiling and wins: only drop the chip when
+      // A manual `/hc` writes the long ceiling and wins: only drop the chip when
       // the file itself says the window has passed.
-      if (readHandoffSkip(hsSessionId) === 'off') setHandoffSkip('off')
+      if (readHandoffSkip(hsSessionId) === 'off') refreshHandoffControl()
     }, (TRIGGER_TTL_SEC + 1) * 1000)
   }
   const [handle, setHandle] = React.useState<ScrollBoxHandle | null>(null)
@@ -4361,7 +4368,7 @@ export function Chat({
             return goals.clear()
         }
       }
-      case 'hs': {
+      case 'hc': {
         // Never a message: the composer dispatches a known command before any
         // steer, so this runs mid-turn and only touches the chat-scoped file
         // the DSH Stop hooks read.
@@ -4369,37 +4376,55 @@ export function Chat({
         // The flag is read by the DSH hook shim and by nothing else: another
         // kernel gets the reason instead of a file no check will ever read.
         if (channel.backendCapabilities.backendId !== 'dsh') {
-          channel.notify(t('hs-dsh-only'), { color: 'warning', timeoutMs: 4000 })
+          channel.notify(t('hc-dsh-only'), { color: 'warning', timeoutMs: 4000 })
           return true
         }
         const argument = rawInput.trim()
-        if (argument === '--on') {
+        if (argument === '--off') {
+          if (readHandoffControl(hsSessionId).managed) {
+            refreshHandoffControl()
+            channel.notify(t('hc-managed'), { color: 'warning', timeoutMs: 4000 })
+            return true
+          }
           if (writeHandoffSkip(hsSessionId, 'on')) {
-            setHandoffSkip('on')
-            channel.notify(t('hs-on'), { color: 'warning', timeoutMs: 4000 })
-          } else channel.notify(t('hs-write-failed'), { color: 'error', timeoutMs: 5000 })
+            refreshHandoffControl()
+            channel.notify(t('hc-off'), { color: 'warning', timeoutMs: 4000 })
+          } else channel.notify(t('hc-write-failed'), { color: 'error', timeoutMs: 5000 })
           return true
         }
-        if (argument === '--off') {
-          clearHandoffSkip(hsSessionId)
-          setHandoffSkip('off')
-          channel.notify(t('hs-off'), { color: 'success', timeoutMs: 3000 })
+        if (argument === '--on') {
+          if (readHandoffControl(hsSessionId).managed) {
+            refreshHandoffControl()
+            channel.notify(t('hc-managed'), { color: 'warning', timeoutMs: 4000 })
+            return true
+          }
+          try {
+            clearHandoffSkip(hsSessionId)
+          } catch {
+            refreshHandoffControl()
+            channel.notify(t('hc-clear-failed'), { color: 'error', timeoutMs: 5000 })
+            return true
+          }
+          refreshHandoffControl()
+          channel.notify(t('hc-on'), { color: 'success', timeoutMs: 3000 })
           return true
         }
         if (argument !== '') {
-          channel.notify(t('hs-usage'), { color: 'error', timeoutMs: 4000 })
+          channel.notify(t('hc-usage'), { color: 'error', timeoutMs: 4000 })
           // A promise (not `false`): the line is an invalid command, so it
           // must stay editable and never reach the model as text.
           return Promise.resolve(false)
         }
-        if (handoffSkip === 'on') {
-          channel.notify(t('hs-already-on'), { color: 'warning', timeoutMs: 3000 })
+        const currentControl = readHandoffControl(hsSessionId)
+        if (currentControl.mode === 'off') {
+          refreshHandoffControl()
+          channel.notify(t(currentControl.managed ? 'hc-managed' : 'hc-already-off'), { color: 'warning', timeoutMs: 3000 })
           return true
         }
         if (writeHandoffSkip(hsSessionId, 'once')) {
-          setHandoffSkip('once')
-          channel.notify(t('hs-armed'), { color: 'success', timeoutMs: 3000 })
-        } else channel.notify(t('hs-write-failed'), { color: 'error', timeoutMs: 5000 })
+          refreshHandoffControl()
+          channel.notify(t('hc-armed'), { color: 'success', timeoutMs: 3000 })
+        } else channel.notify(t('hc-write-failed'), { color: 'error', timeoutMs: 5000 })
         return true
       }
       case 'channel': {
@@ -7620,8 +7645,9 @@ export function Chat({
           selectionActive={selectionActive}
           helpOpen={helpOpen}
           pluginFields={statusFields}
-          // Chat-scoped /hs: a safety readout, so it rides every footer mode.
+          // Chat-scoped /hc: a safety readout, so it rides every footer mode.
           handoffSkip={handoffSkip === 'off' ? undefined : handoffSkip}
+          handoffManaged={handoffControl.managed}
           // Backend-native permission modes: the footer mode segment always
           // shows (the base mode included) and clicks into the same
           // /permission picker the command opens (the launchpad param row's

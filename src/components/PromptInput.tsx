@@ -638,7 +638,7 @@ export interface PromptInputProps {
    * Called with the text of a send that takes effect on the turn in progress,
    * right before it reaches the channel. A skip marker in the prompt (`//`,
    * `/ss`, `/simple`, `/?`) silences the Stop hooks on its own; the owner arms
-   * the `/hs` token here so the footer chip says why the turn went unchecked.
+   * the `/hc` token here so the footer chip says why the turn went unchecked.
    * The plain queue is left out on purpose: its message belongs to the NEXT
    * turn, and a token armed now would clear with this one.
    */

@@ -67,8 +67,8 @@ its own.
   inbox until the compaction ends. Typed mid-turn it waits for the turn instead
   of refusing; a Stop controller's next-step remark is held out of the
   un-compacted session, written into the plan, and delivered after the compaction.
-- **`/hs`.** Silences the DSH end-of-turn Stop hooks: bare `/hs` for this step,
-  `/hs --on` for the rest of the chat, `/hs --off` to restore. A `⏸ hs` chip in
+- **`/hc`.** Silences the DSH end-of-turn Stop hooks: bare `/hc` for this step,
+  `/hc --off` for the rest of the chat, `/hc --on` to restore. A `⏸ hc` chip in
   the status line shows the state. A trigger word (`/ss`, `//`, `/simple`, `/?`)
   arms the same one-step silence for 35 seconds only: past that the turn is work
   and the hooks judge it normally.
@@ -102,13 +102,17 @@ its own.
   it is asked to finish the section in flight and keep the written ones on disk.
   Only a fork that produces nothing for ten minutes is stopped, and the
   compaction then runs on the plan written so far.
-- **`/hs` (handoff-skip).** The TUI writes `~/.claude/.state/hs-mode/<session>.hs`;
+- **`/hc` (handoff-control).** The TUI writes `~/.claude/.state/hs-mode/<session>.hs`;
   the DSH Stop hooks read it. `once` covers the current step and `on` has no
-  expiry; both silence every stop ping except the turn-end recall until
-  `/hs --off`. A trigger word (`/ss`, `//`, `/simple`, `/?`) in the prompt arms
+  expiry; both silence every Stop return ping until
+  `/hc --on`. A trigger word (`/ss`, `//`, `/simple`, `/?`) in the prompt arms
   `once` with a 35-second TTL — a summary arrives inside that window, and a turn
   still working past it is judged like any other. Another kernel answers with a
-  notice instead of writing a file no check will read.
+  notice instead of writing a file no check will read. A sibling `<session>.astra`
+  with `off` on its first line and a nonempty owner on its second line takes
+  precedence while the chat is managed: the chip reads `⏸ hc managed`, and
+  `/hc --on` preserves that override and explains why checks remain off. The
+  mounted UI follows changes to both files.
 - **The star mechanics are gone.** No `/star`, no `Alt+S`, no star prompt or usage
   counter; the login-bonus coupon card stays as `WhaleCouponPrompt`.
 - **TPS on by default.** The chip draws `▕████▏ 42 tps` during a reply and holds
@@ -500,7 +504,7 @@ skill gesture such as `/skill-name …` still steers.
 `/context` `/balance` `/jobs` · model: `/model` `/effort` `/thinking` · account:
 `/provider` `/auth` `/login` · tooling: `/skills` `/mcp` `/plugin` · system:
 `/settings` `/setup` `/doctor` `/update` `/kernel` `/dsh` `/codex` `/claude` ·
-fork: `/hs` `/panel`.
+fork: `/hc` `/panel`.
 
 <details>
 <summary>Composer and editing keys</summary>
@@ -1477,7 +1481,7 @@ scripts. `lib/types/` is ignored generated output — edit `src/`, never `lib/`.
   `pnpm verify:contract`, `pnpm verify:package`. Fork probes:
   `verify:ctrl-enter-steer`, `verify:compact-queue`, `verify:compact-hold`,
   `verify:compact-rp`, `verify:tool-park`, `verify:false-waits`, and
-  `node --import tsx/esm scripts/verify-handoff-skip.tsx`.
+  `node --import tsx/esm scripts/verify-handoff-control.tsx`.
 - **Docs.** English only, `docs/*.en.md`, never a second language. Keep behavior,
   configuration, shortcuts and limitations in sync across `README.md` and the
   docs set. `CLAUDE.md` is a symlink to `AGENTS.md`.

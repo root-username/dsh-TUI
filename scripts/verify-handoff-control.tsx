@@ -1,20 +1,20 @@
 /**
- * `/hs` (handoff-skip) regression: the chat-scoped skip the Stop hooks read.
+ * `/hc` (handoff-control) regression: the chat-scoped skip the Stop hooks read.
  *
  * Part 1 — the file contract (`src/handoffSkip.ts`): off by default, `once`
  *   with a two-hour expiry, `on` without one, the `session-` prefix naming the
  *   same file, other chats invisible, unsafe ids refused, `clear` dropping it.
- * Part 2 — the real Chat: `/hs` arms one step and submits nothing (mid-turn
- *   included), the turn it covered ends the token, `--on`/`--off` persist and
+ * Part 2 — the real Chat: `/hc` arms one step and submits nothing (mid-turn
+ *   included), the turn it covered ends the token, `--off`/`--on` persist and
  *   clear, an unknown flag keeps the draft.
- * Part 3 — the footer chip: `⏸ hs` for `on`, `⏸ hs¹` for the one-shot, gone
- *   after `--off`.
+ * Part 3 — the footer chip: `⏸ hc` for `on`, `⏸ hc¹` for the one-shot, gone
+ *   after `--on`.
  *
- * Run: node --import tsx/esm scripts/verify-handoff-skip.tsx
+ * Run: node --import tsx/esm scripts/verify-handoff-control.tsx
  */
 process.env.FORCE_COLOR = '3'
 process.env.DSH_TUI_LANG = 'en'
-import { existsSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -24,11 +24,11 @@ import { spawnSync } from 'node:child_process'
 // this run. The real home is kept for the one thing that must stay real — the
 // Stop-hook helper this contract shares its rules with.
 const realHome = process.env.HOME ?? ''
-const fakeHome = mkdtempSync(join(tmpdir(), 'verify-handoff-skip-'))
+const fakeHome = mkdtempSync(join(tmpdir(), 'verify-handoff-control-'))
 process.env.HOME = fakeHome
 process.env.USERPROFILE = fakeHome
 
-const { readHandoffSkip, writeHandoffSkip, armTriggerHandoffSkip, clearHandoffSkip, handoffSkipPath, HANDOFF_SKIP_DIR, TRIGGER_TTL_SEC } = await import('../src/handoffSkip.js')
+const { readHandoffSkip, readHandoffControl, writeHandoffSkip, armTriggerHandoffSkip, clearHandoffSkip, handoffSkipPath, HANDOFF_SKIP_DIR, TRIGGER_TTL_SEC } = await import('../src/handoffSkip.js')
 
 let passed = 0
 let failures = 0
@@ -66,6 +66,25 @@ check('1 an unsafe id is refused', handoffSkipPath('../etc/passwd') === undefine
 clearHandoffSkip(SID)
 check('1 clear drops the file', readHandoffSkip(SID) === 'off')
 check('1 the state lives under the isolated home', HANDOFF_SKIP_DIR === join(fakeHome, '.claude', '.state', 'hs-mode'))
+
+// The managed file shares the normalized session name and the isolated directory.
+const overrides = join(fakeHome, 'override-fixture')
+writeHandoffSkip(SID, 'once', Date.now(), overrides)
+const override = join(overrides, `${SID}.astra`)
+writeFileSync(override, 'off\nlocal-manager\n')
+check('1 management overrides manual once', readHandoffControl(SID, Date.now(), overrides).mode === 'off' && readHandoffControl(SID, Date.now(), overrides).managed)
+check('1 session prefix addresses the same managed override', readHandoffControl(`session-${SID}`, Date.now(), overrides).managed)
+check('1 another chat is not managed', !readHandoffControl('99999999-9999-4999-8999-999999999999', Date.now(), overrides).managed)
+for (const malformed of ['off', 'off\n', 'off\n   \n', 'on\nlocal-manager\n', 'off-extra\nlocal-manager\n']) {
+  writeFileSync(override, malformed)
+  const state = readHandoffControl(SID, Date.now(), overrides)
+  check(`1 malformed override ignored: ${JSON.stringify(malformed)}`, state.mode === 'once' && !state.managed)
+}
+rmSync(override)
+writeHandoffSkip(SID, 'on', Date.now(), overrides)
+check('1 public off maps to legacy on', readHandoffControl(SID, Date.now(), overrides).mode === 'off')
+clearHandoffSkip(SID, overrides)
+check('1 no legacy or managed state enables checks', readHandoffControl(SID, Date.now(), overrides).mode === 'on')
 
 // ── 2. the command over a real Chat ─────────────────────────────────────
 const [
@@ -166,44 +185,47 @@ async function mountChat(backendId = 'dsh'): Promise<Harness> {
   }
 }
 
+const { LOCAL_COMMANDS } = await import('../src/commands.js')
+check('2 /hc replaces /hs in the command catalog', LOCAL_COMMANDS.some(command => command.name === 'hc') && !LOCAL_COMMANDS.some(command => command.name === 'hs'))
+
 const h = await mountChat()
 const toasts = (): string => h.channel.notifications.map(item => item.text).join(' | ')
 
-await h.typeLine('/hs')
+await h.typeLine('/hc')
 await h.enter()
 check(
-  '2 /hs arms one step and submits nothing',
-  await settled(() => toasts().includes(t('hs-armed'))) && h.submits.length === 0 && readHandoffSkip(SID) === 'once',
+  '2 /hc arms one step and submits nothing',
+  await settled(() => toasts().includes(t('hc-armed'))) && h.submits.length === 0 && readHandoffSkip(SID) === 'once',
   `${toasts()} / submits=${h.submits.length} / mode=${readHandoffSkip(SID)}`,
 )
 
 h.emit([{ type: 'turn.start', turn: 1, origin: 'user', time: Date.now() }])
-await h.typeLine('/hs')
+await h.typeLine('/hc')
 await h.enter()
 check(
-  '2 mid-turn /hs runs as a command and never steers',
+  '2 mid-turn /hc runs as a command and never steers',
   h.submits.length === 0 && readHandoffSkip(SID) === 'once',
   `submits=${h.submits.length} / mode=${readHandoffSkip(SID)}`,
 )
 h.emit([{ type: 'turn.end', turn: 1, reason: { kind: 'completed' }, time: Date.now() }])
 check('2 the turn it covered ends the one-shot', await settled(() => readHandoffSkip(SID) === 'off'), `mode=${readHandoffSkip(SID)}`)
 
-await h.typeLine('/hs --on')
+await h.typeLine('/hc --off')
 await h.enter()
-check('2 --on persists across a turn boundary', await settled(() => readHandoffSkip(SID) === 'on') && h.submits.length === 0, `mode=${readHandoffSkip(SID)}`)
+check('2 --off persists across a turn boundary', await settled(() => readHandoffSkip(SID) === 'on') && h.submits.length === 0, `mode=${readHandoffSkip(SID)}`)
 h.emit([{ type: 'turn.start', turn: 2, origin: 'user', time: Date.now() }])
 h.emit([{ type: 'turn.end', turn: 2, reason: { kind: 'completed' }, time: Date.now() }])
 check('2 … and survives the next turn', await settled(() => readHandoffSkip(SID) === 'on'), `mode=${readHandoffSkip(SID)}`)
 
-await h.typeLine('/hs --off')
+await h.typeLine('/hc --on')
 await h.enter()
-check('2 --off clears it', await settled(() => readHandoffSkip(SID) === 'off') && toasts().includes(t('hs-off')), `${toasts()} / mode=${readHandoffSkip(SID)}`)
+check('2 --on clears it', await settled(() => readHandoffSkip(SID) === 'off') && toasts().includes(t('hc-on')), `${toasts()} / mode=${readHandoffSkip(SID)}`)
 
-await h.typeLine('/hs --bogus')
+await h.typeLine('/hc --bogus')
 await h.enter()
 check(
   '2 an unknown flag keeps the draft and writes nothing',
-  await settled(() => toasts().includes(t('hs-usage'))) && h.screen().includes('/hs --bogus') && readHandoffSkip(SID) === 'off',
+  await settled(() => toasts().includes(t('hc-usage'))) && h.screen().includes('/hc --bogus') && readHandoffSkip(SID) === 'off',
   `${toasts()} / mode=${readHandoffSkip(SID)}`,
 )
 check('2 nothing ever reached the model', h.submits.length === 0, `submits=${h.submits.length}`)
@@ -211,19 +233,50 @@ check('2 nothing ever reached the model', h.submits.length === 0, `submits=${h.s
 // ── 3. the footer chip ───────────────────────────────────────────────────
 // The refused line deliberately stayed in the composer: clear it before the
 // next command, or every later line is appended to it.
-for (let i = 0; i < '/hs --bogus'.length; i += 1) await h.typeLine('\x7f')
-await h.typeLine('/hs --on')
+for (let i = 0; i < '/hc --bogus'.length; i += 1) await h.typeLine('\x7f')
+await h.typeLine('/hc --off')
 await h.enter()
-check('3 on-mode shows the chip', await settled(() => h.screen().includes('⏸ hs') && !h.screen().includes('⏸ hs¹')), h.screen().slice(-300))
+check('3 on-mode shows the chip', await settled(() => h.screen().includes('⏸ hc') && !h.screen().includes('⏸ hc¹')), h.screen().slice(-300))
 h.emit([{ type: 'turn.start', turn: 3, origin: 'user', time: Date.now() }])
 h.emit([{ type: 'turn.end', turn: 3, reason: { kind: 'completed' }, time: Date.now() }])
-check('3 the chip survives a turn boundary', await settled(() => h.screen().includes('⏸ hs')), h.screen().slice(-300))
-await h.typeLine('/hs --off')
+check('3 the chip survives a turn boundary', await settled(() => h.screen().includes('⏸ hc')), h.screen().slice(-300))
+await h.typeLine('/hc --on')
 await h.enter()
-check('3 --off removes the chip', await settled(() => !h.screen().includes('⏸')), h.screen().slice(-300))
-await h.typeLine('/hs')
+check('3 --on removes the chip', await settled(() => !h.screen().includes('⏸')), h.screen().slice(-300))
+await h.typeLine('/hc')
 await h.enter()
-check('3 the one-shot has its own small mark', await settled(() => h.screen().includes('⏸ hs¹')), h.screen().slice(-300))
+check('3 the one-shot has its own small mark', await settled(() => h.screen().includes('⏸ hc¹')), h.screen().slice(-300))
+
+// The managed override always wins, and external changes reach a mounted UI.
+clearHandoffSkip(SID)
+const managedPath = join(HANDOFF_SKIP_DIR, `${SID}.astra`)
+writeHandoffSkip(SID, 'on')
+writeFileSync(managedPath, 'off\nlocal-manager\n')
+check('3 managed override appears on a running chat', await settled(() => h.screen().includes('hc managed')), h.screen().slice(-300))
+await h.typeLine('/hc --on')
+await h.enter()
+check('3 --on cannot claim enabled during management', toasts().includes(t('hc-managed')) && h.screen().includes('hc managed'), toasts())
+check('3 --on preserves the managed override and manual state', readFileSync(managedPath, 'utf8') === 'off\nlocal-manager\n' && readHandoffSkip(SID) === 'on')
+writeHandoffSkip(SID, 'once')
+await h.typeLine('/hc --off')
+await h.enter()
+check('3 --off during management preserves the manual one-shot', readHandoffSkip(SID) === 'once' && toasts().includes(t('hc-managed')), `mode=${readHandoffSkip(SID)}`)
+writeHandoffSkip(SID, 'on')
+rmSync(managedPath)
+check('3 removing management reveals the manual disabled mode', await settled(() => h.screen().includes('⏸ hc') && !h.screen().includes('hc managed')), h.screen().slice(-300))
+clearHandoffSkip(SID)
+check('3 external manual state removal restores checks live', await settled(() => !h.screen().includes('⏸ hc')), h.screen().slice(-300))
+writeFileSync(managedPath, 'on\nlocal-manager\n')
+check('3 only an off override disables control', await settled(() => !h.screen().includes('⏸ hc')), h.screen().slice(-300))
+rmSync(managedPath)
+const blockedClear = handoffSkipPath(SID)!
+mkdirSync(blockedClear)
+const previousNoticeCount = h.channel.notifications.length
+await h.typeLine('/hc --on')
+await h.enter()
+const clearNotices = h.channel.notifications.slice(previousNoticeCount).map(item => item.text)
+check('3 failed removal reports failure without claiming enabled', clearNotices.includes(t('hc-clear-failed')) && !clearNotices.includes(t('hc-on')), JSON.stringify(clearNotices))
+rmSync(blockedClear, { recursive: true })
 
 await h.unmount()
 
@@ -231,22 +284,22 @@ await h.unmount()
 // and never writes a file nothing would read.
 const modeBeforeOther = readHandoffSkip(SID)
 const other = await mountChat('claude')
-await other.typeLine('/hs --on')
+await other.typeLine('/hc --off')
 await other.enter()
 const otherToasts = other.channel.notifications.map(item => item.text).join(' | ')
 check(
   '2 a non-DSH kernel is refused with the reason, nothing written',
-  await settled(() => otherToasts.includes(t('hs-dsh-only')))
+  await settled(() => otherToasts.includes(t('hc-dsh-only')))
     && readHandoffSkip(SID) === modeBeforeOther
     && other.submits.length === 0,
   `${otherToasts} / mode=${readHandoffSkip(SID)} (was ${modeBeforeOther}) / submits=${other.submits.length}`,
 )
 await other.unmount()
 
-// ── 4. a skip marker arms the same token `/hs` does ─────────────────────
+// ── 4. a skip marker arms the same token `/hc` does ─────────────────────
 //
 // The hooks silence the Stop on these markers whether the TUI notices or not;
-// what this part pins is the OTHER half — the one `/hs` exists for: a muted
+// what this part pins is the OTHER half — the one `/hc` exists for: a muted
 // turn must not look like a silent one. The table is the hooks' own case list.
 const { handoffSkipTrigger } = await import('../src/handoffSkip.js')
 const markers: readonly (readonly [string, string | undefined])[] = [
@@ -297,7 +350,7 @@ if (helper !== '' && existsSync(helper)) {
 
 // And the whole point, over a real Chat: a `//` prompt is sent unchanged and
 // the footer says why this turn goes unchecked.
-// The earlier sections arm this same chat id through `/hs`, so the token has to
+// The earlier sections arm this same chat id through `/hc`, so the token has to
 // go before the marker case can mean anything — otherwise the chip below would
 // be the leftover of part 3, not the work of the prompt.
 clearHandoffSkip(SID)
@@ -310,7 +363,7 @@ await marked.enter()
 const armedToasts = marked.channel.notifications.map(item => item.text)
 check(
   '4 a "//" prompt shows the one-shot chip instead of skipping silently',
-  await settled(() => marked.screen().includes('⏸ hs¹')),
+  await settled(() => marked.screen().includes('⏸ hc¹')),
   marked.screen().slice(-300),
 )
 check(
@@ -326,5 +379,5 @@ check(
 clearHandoffSkip(SID)
 await marked.unmount()
 
-console.log(`\nverify-handoff-skip ${failures === 0 ? 'OK' : 'FAILED'} (${passed} passed, ${failures} failed)`)
+console.log(`\nverify-handoff-control ${failures === 0 ? 'OK' : 'FAILED'} (${passed} passed, ${failures} failed)`)
 process.exit(failures === 0 ? 0 : 1)

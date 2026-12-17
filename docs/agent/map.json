@@ -2,6 +2,13 @@
   "version": 1,
   "areas": [
     {
+      "id": "handoff-control",
+      "keywords": ["handoff control", "Stop return pings", "/hc", "managed chat"],
+      "paths": ["src/handoffSkip.ts", "scripts/verify-handoff-control.tsx"],
+      "doc": "docs/interaction.en.md",
+      "gates": [{ "cmd": "node --import tsx/esm scripts/verify-handoff-control.tsx" }]
+    },
+    {
       "id": "statusline",
       "keywords": [
         "statusline",
@@ -492,7 +499,6 @@
         "src/handoff-control.ts",
         "src/handoffAck.ts",
         "src/handoffEvents.ts",
-        "src/handoffSkip.ts",
         "src/reload.ts"
       ],
       "doc": "docs/user-guide.en.md",
