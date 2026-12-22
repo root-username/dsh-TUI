@@ -123,6 +123,7 @@ import { adapterRuntimeFor } from '../adapter/kernel/runtime-context.js'
 import { ApprovalStore, bindApprovalStore, reasonOf } from './approvals.js'
 import { PermissionStore } from '../channel/permissions.js'
 import { registerPromptDebug } from './promptDebug.js'
+import { registerModelInputValidation } from './model-input-validation.js'
 import { readActivityFrames } from '../activityPrefs.js'
 import { commitFullscreenFactoryMigration, planFullscreenFactoryMigration, readAppliedMigrations } from '../migrationPrefs.js'
 import { readModelPref, type ModelPref } from '../modelPrefs.js'
@@ -1404,6 +1405,7 @@ export async function apply(ctx: Context, runtimeConfig: RuntimeConfig<Config>, 
     })
     // `/debug-prompt` snapshots the final provider-neutral request at the
     // llm/stream boundary, after every prompt and tool contributor has run.
+    registerModelInputValidation(dshCtx)
     registerPromptDebug(dshCtx)
     // API selection and registration live behind one adapter boundary. The UI
     // bootstrap only translates a legacy seat conflict into its visible notice.
@@ -4153,7 +4155,7 @@ async function resolveAgent(
       // `agent-preset/selected` wins over the creation header), never the
       // caller's current preference.
       const persisted = await resolvePersistedComposition(ctx, resumeId)
-      const composed = await composePreset(ctx, persisted.preset)
+      const composed = await composePreset(ctx, persisted.preset, { recorded: true })
       const recorded = persisted.route
       // The route this launch actually has an adapter for: a recorded direct
       // route (issue #30) whose provider this process did not register — the

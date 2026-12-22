@@ -186,7 +186,7 @@ export function createSessionResumeActions(
         deps.notify(t('resume-drift-healed', { count: healed.repaired }), { color: 'warning', timeoutMs: 8000 })
       }
       const recorded = await resolvePersistedComposition(ctx, SessionId(sessionId))
-      const composed = await composePreset(ctx, recorded.preset)
+      const composed = await composePreset(ctx, recorded.preset, { recorded: true })
       const explicitRoute = explicitModelRoute({ provider: options.configuredProvider, model: options.configuredModel })
       const persistedRoute = recorded.route
       let candidate: AgentSession

@@ -1077,6 +1077,8 @@ const GROUPS = {
     ['verify-empty-session-persistence', ['node', '--import', 'tsx/esm', 'scripts/verify-empty-session-persistence.ts']],
     ['verify-bundled-presets', ['node', 'scripts/verify-bundled-presets.mjs']],
     ['verify-preset-startup', ['node', 'scripts/verify-preset-startup.mjs']],
+    ['verify-boot-recorded-preset', ['node', 'scripts/verify-boot-recorded-preset.mjs']],
+    ['verify-agent-behavior-parity', ['node', '--import', 'tsx/esm', 'scripts/verify-agent-behavior-parity.mjs']],
 // winbash 插件（presets/winbash.mjs——平铺单文件：presets/ 子目录被 packaged-preset
 // 发现逻辑强制要求 marker，非 preset 资产必须平铺）：注册形状（有/无 job registry
 // 两态）、前台执行、后台准入、取消杀进程、超时转后台、参数校验与卡片呈现；mock

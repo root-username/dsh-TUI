@@ -212,7 +212,7 @@ export function createForkSessionAction(
     const cutHoldsNoConversation = seed.length === 0
     const policyFacts = cutHoldsNoConversation ? latestPolicyFacts(fork.cut) : []
     const childId = SessionId(randomUUID())
-    const forkComposed = await composePreset(ctx, fork.preset)
+    const forkComposed = await composePreset(ctx, fork.preset, { recorded: true })
     const route = { provider: fork.route?.provider ?? state.provider, model: fork.route?.model ?? state.model }
     // Reserve BEFORE the factory, and hold it past `detached.release()`.
     //
