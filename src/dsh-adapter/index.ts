@@ -387,7 +387,7 @@ export const Config: Schema<Config, RuntimeConfig<Config>> = editableConfig<Conf
   smoothStreaming: Schema.boolean().default(true),
   autoBackground: Schema.boolean().default(true),
   taskNotifications: Schema.union(['off', 'unfocused', 'always']),
-  notificationMethod: Schema.union(['auto', 'osc9', 'bel', 'windows']),
+  notificationMethod: Schema.union(['auto', 'macos', 'osc9', 'bel', 'windows']),
   // No `.default()` on purpose (same rule as recapOnOpen): an unset key must
   // stay distinguishable from an explicit `false` so cordis.yml keeps the
   // deciding vote; the setting parser resolves `value.jumpBack ??

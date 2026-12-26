@@ -238,9 +238,10 @@ export function resolveNotificationMethod(
   method: NotificationMethod,
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
-): 'windows' | 'osc777' | 'osc99' | 'osc9' | 'bel' {
+): 'windows' | 'macos' | 'osc777' | 'osc99' | 'osc9' | 'bel' {
   if (method === 'osc9' || method === 'bel') return method
   if (method === 'auto' && (env.SSH_CONNECTION || env.SSH_CLIENT || env.SSH_TTY)) return getNotificationProtocol()
+  if ((method === 'macos' || method === 'auto') && platform === 'darwin') return 'macos'
   return platform === 'win32' ? 'windows' : getNotificationProtocol()
 }
 

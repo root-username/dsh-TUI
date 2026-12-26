@@ -251,6 +251,7 @@ export const SETTING_DEFINITIONS = {
       { value: 'osc9', label: 'OSC 9', descriptions: { zh: 'OSC 9' } },
       { value: 'bel', label: 'Terminal bell', descriptions: { zh: '终端响铃' } },
       { value: 'windows', label: 'Windows notification', descriptions: { zh: 'Windows 原生通知' } },
+      { value: 'macos', label: 'macOS notification' },
     ],
   },
   'pageMargin': {

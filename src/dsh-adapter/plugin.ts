@@ -2241,7 +2241,7 @@ export async function apply(ctx: Context, runtimeConfig: RuntimeConfig<Config>, 
         taskNotifications: Schema.union(['off', 'unfocused', 'always']),
         // Must mirror Config's union (`src/dsh-adapter/index.ts`): a method
         // missing here is rejected by /settings and never reaches the runtime.
-        notificationMethod: Schema.union(['auto', 'osc9', 'bel', 'windows']),
+        notificationMethod: Schema.union(['auto', 'macos', 'osc9', 'bel', 'windows']),
         // Must mirror Config's `jumpBack` (D1). No default on purpose
         // (D1a): applyDisplay resolves `?? config.jumpBack ?? false`, so an
         // explicit cordis.yml value stays decisive while the user layer is unset.

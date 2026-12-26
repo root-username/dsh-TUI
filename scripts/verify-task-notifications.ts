@@ -135,9 +135,9 @@ try {
     process.env.TERM_PROGRAM = program
     notifier.notify('Task complete', 'done')
     assert.equal(getNotificationProtocol(), protocol)
-    for (const platform of ['darwin', 'linux'] as const) {
-      assert.equal(resolveNotificationMethod('auto', platform), protocol, `${program} keeps its protocol for auto off Windows (${platform})`)
-    }
+    assert.equal(resolveNotificationMethod('auto', 'darwin'), 'macos', `${program} keeps the native macOS transport for auto on local macOS`)
+    assert.equal(resolveNotificationMethod('auto', 'linux'), protocol, `${program} keeps its protocol for auto off Windows (linux)`)
+    assert.equal(resolveNotificationMethod('windows', 'darwin'), protocol, `${program} keeps its protocol for explicit windows off Windows`)
     assert.equal(writes.pop(), expected, `${program} preserves the title and reply`)
   }
   process.env.TERM_PROGRAM = 'ghostty'

@@ -12,7 +12,7 @@ export type TaskNotifications = 'off' | 'unfocused' | 'always'
  * How a notification is delivered: probe the terminal (`auto`), force OSC 9 or
  * BEL, or ask for the native Windows toast.
  */
-export type NotificationMethod = 'auto' | 'osc9' | 'bel' | 'windows'
+export type NotificationMethod = 'auto' | 'osc9' | 'bel' | 'windows' | 'macos'
 
 /**
  * Normalize one notification body part for both transports.
@@ -104,10 +104,12 @@ export function createTerminalNotifier(stdout: Pick<NodeJS.WriteStream, 'isTTY' 
     },
     notify(title: string, message = ''): void {
       if (silencedByEnv() || !stdout.isTTY || condition === 'off' || (condition === 'unfocused' && getTerminalFocused())) return
-      // `windows` is a host transport (the native toast), not a terminal
-      // sequence, so this notifier resolves it like `auto` - which is also the
-      // resolution off Windows.
-      const resolved = method === 'auto' || method === 'windows' ? getNotificationProtocol() : method
+      // `windows` and `macos` are host transports, not terminal sequences, so
+      // this notifier resolves them like `auto` - which is also the resolution
+      // off those hosts.
+      const resolved = method === 'auto' || method === 'windows' || method === 'macos'
+        ? getNotificationProtocol()
+        : method
       let sequence: string
       if (resolved === 'osc777') {
         // OSC 777 separates title and body with semicolons; only the body
