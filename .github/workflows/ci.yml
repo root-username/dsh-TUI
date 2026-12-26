@@ -745,6 +745,12 @@ jobs:
         if: runner.os == 'Windows'
         run: node --import tsx/esm scripts/verify-notify-helper.ts
 
+      # The macOS notification helper is Swift compiled by the in-box swiftc;
+      # its cache and payload regression runs on the real platform here.
+      - name: macOS notification helper build cache (macOS)
+        if: runner.os == 'macOS'
+        run: node --import tsx/esm scripts/verify-macos-helper.ts
+
       # 整合包产物编码契约防复发：Windows 上跑全量（含 PS 5.1 解码 + cmd 冒烟），macOS 只跑跨平台组（Windows 专属组显式 SKIP）。
       - name: Installer bundle encoding contract (cross-platform)
         run: node scripts/verify-installer-bundle.mjs

@@ -959,6 +959,37 @@
       ]
     },
     {
+      "id": "notifications",
+      "keywords": [
+        "notification",
+        "notifications",
+        "notify",
+        "уведомления",
+        "уведомление",
+        "taskNotifications",
+        "notificationMethod",
+        "terminal-notifier",
+        "macos notification",
+        "toast"
+      ],
+      "paths": [
+        "src/ink/terminal-notification.ts",
+        "src/ink/terminal-notification-macos.ts",
+        "src/ink/terminal-notification-windows.ts",
+        "src/ink/notify-helper",
+        "src/ink/notify-assets.ts",
+        "src/dsh-adapter/channel/task-completion.ts"
+      ],
+      "doc": "docs/user-guide.en.md",
+      "gates": [
+        { "cmd": "pnpm verify:task-notifications" },
+        { "cmd": "pnpm verify:macos-notifications" },
+        { "cmd": "pnpm verify:macos-helper" },
+        { "cmd": "pnpm verify:notification-killswitch" },
+        { "cmd": "node --import tsx/esm scripts/verify-task-notifications-windows.ts" }
+      ]
+    },
+    {
       "id": "repo-meta",
       "keywords": [
         "docs",

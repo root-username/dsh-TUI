@@ -4,8 +4,8 @@
  *   from a definition (settingField(key)), and every definition is used;
  * - the editable Config keys derived from the definitions are Config fields
  *   and still include every key of the hand-written list they replaced;
- * - scripts/gen-settings-json.mjs validates the definitions (both
- *   languages, option labels, sorted keys) against the compiled lib.
+ * - scripts/gen-settings-json.mjs validates the definitions (English labels,
+ *   optional zh translations, option labels, sorted keys) against the compiled lib.
  * Run: node --import tsx/esm scripts/verify-settings-definitions.ts
  * (after pnpm compile — the generator reads lib/).
  */

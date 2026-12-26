@@ -937,10 +937,10 @@ background jobs and `◆ N` for live subagents at any depth; past a minute each
 carries the oldest entry's age, and hovering one opens its own live roster (the
 agents chip names every live child).
 
-**Notifications.** One switch covers four moments: task completion, an approval
-waiting for your decision, a question waiting for your answer, and a plan review
-waiting for your decision. Only the current session's approvals notify: background
-sessions and subagents stay quiet, and replay, cancellation and failures do not
+**Notifications.** One switch covers five moments: task completion, a failed turn,
+an approval waiting for your decision, a question waiting for your answer, and a
+plan review waiting for your decision. Only the current session's approvals notify:
+background sessions and subagents stay quiet, and replay and cancellation do not
 notify.
 
 <details>
@@ -948,18 +948,30 @@ notify.
 
 Completion on DSH, Claude and Codex fires once live work settles, with no queued
 follow-up and no active goal. Its title is “dsh-TUI · Task complete”, and the body
-previews the latest reply as one plain-text line of up to 200 characters.
+previews the latest reply as one plain-text line of up to 200 characters. A live
+failed turn notifies as “dsh-TUI · Turn failed” even while a goal or queued
+follow-up continues; its body is the normalized error message, falling back to the
+turn's last reply preview. Replay, aborted and interrupted turns stay quiet.
 Approvals are titled “dsh-TUI · Approval needed” (session name, tool name, reason —
 never the command); questions “dsh-TUI · Waiting for your answer” (the first
 question's header and question); plan reviews “dsh-TUI · Plan review” (the
 question header and question, never the plan).
 
 `/settings` → Conversation: `taskNotifications` = `unfocused` (default),
-`always` or `off`; `notificationMethod` = `auto` (default), `osc9`, `bel` or
-`windows`. `auto` follows the terminal — OSC 777 on Ghostty/WezTerm, OSC 99 on
-Kitty, a title prefix on iTerm2/Warp, a bell elsewhere — and resolves to the native
-system toast on local Windows. There, an enabled active external DSH notification
-plugin makes dsh-TUI yield completions, approvals and questions; a plan review is
+`always` or `off`; `notificationMethod` = `auto` (default), `osc9`, `bel`,
+`windows` or `macos`. `auto` follows the terminal — OSC 777 on Ghostty/WezTerm,
+OSC 99 on Kitty, a title prefix on iTerm2/Warp, a bell elsewhere — and resolves
+to built-in native notifications on local macOS and a native toast on local
+Windows. On macOS the helper app is compiled on first use from the shipped Swift
+source into `~/.dsh-tui/notify/macos/DSHTUINotifier.app` (requires Xcode Command
+Line Tools); the first notification asks for macOS permission, and an unavailable
+helper or denied permission falls back to the bell. Explicit `macos` works on a
+Mac even over SSH and falls back off macOS. macOS cards carry a status emoji and
+short headline (`🟢 DONE · Task complete`, `🔴 ERROR · Turn failed`,
+`🟡 APPROVAL · Approval needed`, `🟡 QUESTION · Waiting for your answer`,
+`🔵 PLAN REVIEW · Plan review`), and clicking one focuses the owning terminal. On
+native transports, an enabled active external DSH notification plugin makes
+dsh-TUI yield completions, failed turns, approvals and questions; a plan review is
 always sent by dsh-TUI itself.
 
 Delivery details, terminal requirements (tmux and the like) and `jumpBack`:

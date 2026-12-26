@@ -1180,6 +1180,10 @@ const GROUPS = {
 // Windows toast 端到端（AC-1/5/6/7/8）：通知（完成 / 等待授权 / 等待回答 / 计划评审）→ 解析为 windows → 去重判定 → XML 转义 →
 // 要 spawn 的命令行形态 → AUMID 被拒降级为 BEL；非 win32 零副作用。注册表/子进程/端口全是注入桩。
     ['verify-task-notifications-windows', ['node', '--import', 'tsx/esm', 'scripts/verify-task-notifications-windows.ts']],
+// macOS native notification transport and runtime wiring: helper payloads,
+// title kinds, focus resolution, yield/fallback, failed-turn and interruption
+// notices, and prewarm gating. All ports are injected; no macOS build runs here.
+    ['verify-macos-notifications', ['node', '--import', 'tsx/esm', 'scripts/verify-macos-notifications.ts']],
 // Windows toast transport 契约：XML 转义纯函数、AUMID 注册状态机（只注册一次、被拒不重试）、
 // 外部通知插件去重、非 win32 零副作用。端口全注入：不写注册表、不 spawn。
     ['verify-notify-transport', ['node', '--import', 'tsx/esm', 'scripts/verify-notify-transport.ts']],

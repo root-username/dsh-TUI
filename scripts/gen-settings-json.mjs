@@ -6,9 +6,9 @@
  * website's settings reference reads it from the exact published version.
  * Not committed. Run after tsc (part of `pnpm compile`).
  *
- * Also a validator: it fails when a setting lacks either language, an option
- * lacks a Chinese label, or keys are out of order — so `pnpm compile` stops
- * on an incomplete definition before anything is published.
+ * Also a validator: it fails when a setting lacks an English label or hint,
+ * an optional zh translation is empty, or keys are out of order — so
+ * `pnpm compile` stops on an incomplete definition before anything is published.
  *
  * Usage: node scripts/gen-settings-json.mjs [--check]
  *   --check  validate, and fail unless lib/settings.json matches exactly.
@@ -42,12 +42,18 @@ function defaultOf(key) {
 
 const RESTART = /\/restart|restart|重启/i
 
+function localized(en, zh, what) {
+  const out = { en: need(en, what) }
+  if (zh !== undefined) out.zh = need(zh, `${what} (zh)`)
+  return out
+}
+
 function entry(key, def) {
-  const label = { en: need(def.label, `${key}: label`), zh: need(def.descriptions?.zh, `${key}: label (zh)`) }
-  const description = { en: need(def.hint, `${key}: hint`), zh: need(def.hintDescriptions?.zh, `${key}: hint (zh)`) }
+  const label = localized(def.label, def.descriptions?.zh, `${key}: label`)
+  const description = localized(def.hint, def.hintDescriptions?.zh, `${key}: hint`)
   const options = def.options?.map(option => ({
     value: option.value,
-    label: { en: need(option.label, `${key}.${option.value}: option label`), zh: need(option.descriptions?.zh, `${key}.${option.value}: option label (zh)`) },
+    label: localized(option.label, option.descriptions?.zh, `${key}.${option.value}: option label`),
   }))
   return {
     key,
@@ -57,7 +63,7 @@ function entry(key, def) {
     description,
     default: defaultOf(key),
     ...(options === undefined ? {} : { options }),
-    restartRequired: RESTART.test(`${description.en} ${description.zh}`),
+    restartRequired: RESTART.test(`${description.en} ${description.zh ?? ''}`),
     deprecated: false,
   }
 }
