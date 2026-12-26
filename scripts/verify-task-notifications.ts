@@ -707,7 +707,7 @@ try {
   // above only cover formatting.
   assert.deepEqual(
     questionNotice([{ id: 'database', header: '数据库', question: 'Which one?' }]),
-    { titleKey: 'question-notification', message: '数据库：Which one?', yieldToExternal: true },
+    { titleKey: 'question-notification', kind: 'question', message: '数据库：Which one?', yieldToExternal: true },
     'an answerable ask carries the waiting-question title and the body, and yields to an external notifier',
   )
   assert.equal(
@@ -725,7 +725,7 @@ try {
       question: '允许本次操作？',
       intent: { kind: 'approval', approve: '允许', reject: '拒绝' },
     }]),
-    { titleKey: 'question-notification', message: '权限：允许本次操作？', yieldToExternal: true },
+    { titleKey: 'question-notification', kind: 'question', message: '权限：允许本次操作？', yieldToExternal: true },
     'an approval-intent ask is announced as a waiting question',
   )
   // The per-ask guard lives in the production notice function: a subagent's
@@ -751,17 +751,17 @@ try {
   )
   assert.deepEqual(
     waitingQuestionNotice({ questions: [{ id: 'q', header: '数据库', question: 'Which one?' }], agent: { id: 'agent-1' } }, 'agent-1'),
-    { titleKey: 'question-notification', message: '数据库：Which one?', yieldToExternal: true },
+    { titleKey: 'question-notification', kind: 'question', message: '数据库：Which one?', yieldToExternal: true },
     'the DSH owner shape compares equal to the attached agent',
   )
   assert.deepEqual(
     waitingQuestionNotice({ questions: [{ id: 'q', header: '数据库', question: 'Which one?' }] }, 'agent-1'),
-    { titleKey: 'question-notification', message: '数据库：Which one?', yieldToExternal: true },
+    { titleKey: 'question-notification', kind: 'question', message: '数据库：Which one?', yieldToExternal: true },
     'the attached ask keeps its title mapping and body',
   )
   assert.deepEqual(
     waitingQuestionNotice({ questions: [{ id: 'q', header: '数据库', question: 'Which one?' }] }),
-    { titleKey: 'question-notification', message: '数据库：Which one?', yieldToExternal: true },
+    { titleKey: 'question-notification', kind: 'question', message: '数据库：Which one?', yieldToExternal: true },
     'an agentless wizard request still notifies',
   )
   assert.equal(
@@ -771,18 +771,18 @@ try {
   )
   assert.deepEqual(
     waitingQuestionNotice({ questions: [{ id: 'plan', header: '计划', question: 'Approve?', intent: { kind: 'plan-review', approve: 'Approve' } }], agent: { id: 'agent-1' } }, 'agent-1'),
-    { titleKey: 'plan-review-notification', message: '计划：Approve?', yieldToExternal: false },
+    { titleKey: 'plan-review-notification', kind: 'plan-review', message: '计划：Approve?', yieldToExternal: false },
     'the attached session\'s plan review keeps its own title and in-house opt-out',
   )
   assert.equal(waitingQuestionNotice({ questions: [{ id: 'blank', question: '  ' }] }), undefined, 'an empty ask announces nothing')
   assert.deepEqual(
     waitingQuestionNotice({ questions: [{ id: 'plan', header: '计划', question: 'Approve?', intent: { kind: 'plan-review', approve: 'Approve' } }] }),
-    { titleKey: 'plan-review-notification', message: '计划：Approve?', yieldToExternal: false },
+    { titleKey: 'plan-review-notification', kind: 'plan-review', message: '计划：Approve?', yieldToExternal: false },
     'the production guard keeps the plan review title and its in-house opt-out together',
   )
   assert.deepEqual(
     questionNotice([{ id: 'plan', header: '计划', question: 'Approve?', intent: { kind: 'plan-review', approve: 'Approve' } }]),
-    { titleKey: 'plan-review-notification', message: '计划：Approve?', yieldToExternal: false },
+    { titleKey: 'plan-review-notification', kind: 'plan-review', message: '计划：Approve?', yieldToExternal: false },
     'a plan review is announced under its own title and keeps the notice in-house',
   )
   assert.deepEqual(
@@ -790,7 +790,7 @@ try {
       { id: 'first', header: '数据库', question: 'Which one?' },
       { id: 'plan', header: '计划', question: 'Approve?', intent: { kind: 'plan-review', approve: 'Approve' } },
     ]),
-    { titleKey: 'plan-review-notification', message: '数据库：Which one?', yieldToExternal: false },
+    { titleKey: 'plan-review-notification', kind: 'plan-review', message: '数据库：Which one?', yieldToExternal: false },
     'any question carrying a plan review takes the plan review title, not only the first',
   )
   assert.equal(

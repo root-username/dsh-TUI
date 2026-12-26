@@ -110,6 +110,8 @@ import { pluginManagerOf, type PluginManagerView } from './plugin-manager.js'
 import { logForDebugging } from '../utils/debug.js'
 import { clipToWidthGraphemes, createTerminalNotifier, notificationText, type NotificationMethod, type TaskNotifications } from '../ink/terminal-notification.js'
 import type { WindowsToastInput, WindowsToastResult } from '../ink/terminal-notification-windows.js'
+import { notifyMacosNotification, resolveFocusTarget, type MacosFocusTarget, type MacosNotificationInput, type MacosNotificationKind, type MacosNotificationResult } from '../ink/terminal-notification-macos.js'
+import { ensureMacosHelper } from '../ink/notify-helper/macos-helper.js'
 import { getTerminalFocused } from '../ink/terminal-focus-state.js'
 import { createJumpBack, isMarkerFileSession, type JumpBack } from '../ink/jumpback.js'
 import { getJumpBackState, setJumpBackEnabled } from '../ink/jumpback-state.js'
@@ -416,7 +418,25 @@ export function createTaskNotificationSettings(
  * @returns True when the switch and the focus policy say this notification is due.
  */
 export function notificationAlertsEnabled(settings: TaskNotificationSettings, stdoutTty: boolean, focused: boolean): boolean {
-  return stdoutTty && settings.condition !== 'off' && !(settings.condition === 'unfocused' && focused)
+  return process.env.DSH_TUI_TASK_NOTIFICATIONS !== 'off'
+    && stdoutTty && settings.condition !== 'off' && !(settings.condition === 'unfocused' && focused)
+}
+
+/**
+ * Whether this launch should compile the macOS helper in the background.
+ * The killswitch, `off` and non-macOS platforms skip it; the first eligible
+ * launch pays for swiftc while the user is still reading the welcome screen.
+ */
+export function shouldPrewarmMacosHelper(
+  settings: TaskNotificationSettings,
+  stdoutTty: boolean,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return stdoutTty
+    && settings.condition !== 'off'
+    && env.DSH_TUI_TASK_NOTIFICATIONS !== 'off'
+    && resolveNotificationMethod(settings.method, platform, env) === 'macos'
 }
 
 /**
@@ -506,6 +526,80 @@ export async function deliverTaskCompletionOnWindows(
   const cause = result.detail === undefined ? result.reason : `${result.reason}: ${result.detail}`
   delivery.terminal(title, message)
   logForDebugging(`windows toast unavailable (${cause}); using the terminal fallback`)
+}
+
+/** The status emoji and localized headline one macOS plate carries. */
+export function macosNoticeTitle(kind: MacosNotificationKind): string {
+  switch (kind) {
+    case 'done': return `🟢 ${t('macos-notification-done')}`
+    case 'error': return `🔴 ${t('macos-notification-error')}`
+    case 'approval': return `🟡 ${t('macos-notification-approval')}`
+    case 'question': return `🟡 ${t('macos-notification-question')}`
+    case 'plan-review': return `🔵 ${t('macos-notification-plan-review')}`
+  }
+}
+
+/** One built-in macOS announcement: status, fallback title and normalized body. */
+export interface MacosNotice {
+  readonly kind: MacosNotificationKind
+  readonly title: string
+  readonly message: string
+  readonly sessionTitle?: string
+  readonly yieldToExternal?: boolean
+}
+
+/** Where a macOS announcement delivers, and where it falls back to. */
+export interface MacosNoticeDelivery {
+  /** Live inventory from the running profile; installed packages alone do not own events. */
+  readonly pluginManager?: Pick<PluginManagerView, 'listPlugins'>
+  /** Live owner/settings permission for pending native dispatch and fallback. */
+  readonly canDispatch?: () => boolean
+  /** Hand the notification to the native macOS transport. */
+  readonly notify: (input: MacosNotificationInput) => Promise<MacosNotificationResult>
+  /** The terminal bell, used when the native transport is unavailable. */
+  readonly terminal: (title: string, message: string) => void
+  /** The focus payload a click should use for this session. */
+  readonly focus?: () => MacosFocusTarget | undefined
+  /** The session this notification belongs to. */
+  readonly sessionId?: string
+}
+
+/**
+ * Deliver one notification natively on macOS, yielding to an active external
+ * notifier for the moments that plugin covers and falling back to the terminal
+ * when the helper is unavailable. Mirrors the Windows delivery contract.
+ */
+export async function deliverTaskCompletionOnMacos(
+  notice: MacosNotice,
+  backendId: string,
+  delivery: MacosNoticeDelivery,
+): Promise<void> {
+  if (delivery.canDispatch?.() === false) return
+  let externalNotifierActive = false
+  if (backendId === 'dsh' && delivery.pluginManager !== undefined && notice.yieldToExternal !== false) {
+    try {
+      const plugins = await delivery.pluginManager.listPlugins()
+      externalNotifierActive = plugins.some(plugin => plugin.enabled && plugin.fiberPhase === 'active'
+        && ['@baobaolaodie/cc-dsh-notifier', 'cc-dsh-notifier'].includes(plugin.moduleName))
+    } catch {
+      logForDebugging('external notifier inventory unavailable; using the built-in macOS notification')
+    }
+  }
+  if (delivery.canDispatch?.() === false) return
+  const result = await delivery.notify({
+    kind: notice.kind,
+    title: macosNoticeTitle(notice.kind),
+    sessionTitle: notice.sessionTitle,
+    sessionId: delivery.sessionId,
+    message: notice.message,
+    focus: delivery.focus?.(),
+    externalNotifierActive,
+    canDispatch: delivery.canDispatch,
+  })
+  if (result.status !== 'unavailable' || delivery.canDispatch?.() === false) return
+  const cause = result.detail === undefined ? result.reason : `${result.reason}: ${result.detail}`
+  logForDebugging(`macOS notification unavailable (${cause}); using the terminal fallback`)
+  delivery.terminal(notice.title, notice.message)
 }
 
 /** Where the documented activation URI starts; the helper parses it (D6). */
@@ -917,6 +1011,8 @@ export interface InterruptionAnnouncerFacts {
   readonly pluginManager: () => Pick<PluginManagerView, 'listPlugins'> | undefined
   /** The native toast transport. */
   readonly toast: (input: WindowsToastInput) => Promise<WindowsToastResult>
+  /** The native macOS transport; defaults to the helper-backed notifier. */
+  readonly macos?: (input: MacosNotificationInput) => Promise<MacosNotificationResult>
   /** The jump-back orchestration this process hands every notification to. */
   readonly jumpback: JumpBack
 }
@@ -936,12 +1032,46 @@ export function createInterruptionAnnouncer(facts: InterruptionAnnouncerFacts): 
   title: string,
   message: string,
   backendId: string,
-  options?: { readonly stillWaiting?: () => boolean; readonly yieldToExternal?: boolean },
+  options?: {
+    readonly stillWaiting?: () => boolean
+    readonly yieldToExternal?: boolean
+    readonly kind?: 'approval' | 'question' | 'plan-review'
+    readonly sessionTitle?: string
+  },
 ) => void {
   return (title, message, backendId, options) => {
     if (!facts.alertsEnabled()) return
     const settings = facts.settings()
-    if (resolveNotificationMethod(settings.method, facts.platform) !== 'windows') {
+    const method = resolveNotificationMethod(settings.method, facts.platform)
+    if (method === 'macos' && options?.kind !== undefined) {
+      const announcedSessionId = facts.sessionId()
+      void deliverTaskCompletionOnMacos(
+        {
+          kind: options.kind,
+          title,
+          message,
+          sessionTitle: options.sessionTitle,
+          yieldToExternal: options.yieldToExternal,
+        },
+        backendId,
+        {
+          pluginManager: facts.pluginManager(),
+          canDispatch: () => notificationDispatchAllowed({
+            ownerCurrent: facts.ownerCurrent(),
+            condition: facts.settings().condition,
+            announcedSessionId,
+            currentSessionId: facts.sessionId(),
+            stillWaiting: options.stillWaiting,
+          }),
+          notify: facts.macos ?? notifyMacosNotification,
+          terminal: (fallbackTitle, fallbackMessage) => ringTaskCompletion(facts.notifier, facts.settings(), fallbackTitle, fallbackMessage),
+          focus: () => resolveFocusTarget(process.env, options.sessionTitle ?? ''),
+          sessionId: announcedSessionId,
+        },
+      )
+      return
+    }
+    if (method !== 'windows') {
       facts.notifier.notify(title, message)
       return
     }
@@ -1005,11 +1135,16 @@ export function questionNotificationMessage(questions: readonly QuestionItem[]):
  * pure noise away from the terminal.
  * @param questions - The ask's questions, in display order.
  */
-export function questionNotice(questions: readonly QuestionItem[]): { titleKey: 'question-notification' | 'plan-review-notification'; message: string; yieldToExternal: boolean } | undefined {
+export function questionNotice(questions: readonly QuestionItem[]): { titleKey: 'question-notification' | 'plan-review-notification'; kind: 'question' | 'plan-review'; message: string; yieldToExternal: boolean } | undefined {
   const message = questionNotificationMessage(questions)
   if (message === '') return undefined
   const planReview = questions.some(question => question.intent?.kind === 'plan-review')
-  return { titleKey: planReview ? 'plan-review-notification' : 'question-notification', message, yieldToExternal: !planReview }
+  return {
+    titleKey: planReview ? 'plan-review-notification' : 'question-notification',
+    kind: planReview ? 'plan-review' : 'question',
+    message,
+    yieldToExternal: !planReview,
+  }
 }
 
 /**
@@ -1071,6 +1206,12 @@ export async function apply(ctx: Context, runtimeConfig: RuntimeConfig<Config>, 
     method: config.notificationMethod ?? 'auto',
   })
   configureTaskNotifications(config.taskNotifications, config.notificationMethod)
+  // Compile the native macOS helper in the background on the first eligible
+  // launch so the first notification does not wait for swiftc. The killswitch
+  // and `off` suppress the prewarm too.
+  if (shouldPrewarmMacosHelper(notificationSettings, process.stdout.isTTY === true)) {
+    void ensureMacosHelper().catch(() => undefined)
+  }
   // Jump-back (D4/D7/D8): one orchestration per process, cleaned up on
   // this fiber's teardown. Creating it touches nothing - the registry and the
   // marker directory are only reached after the user turns the setting on and a
@@ -1086,7 +1227,23 @@ export async function apply(ctx: Context, runtimeConfig: RuntimeConfig<Config>, 
     if (!notificationAlertsEnabled(notificationSettings, process.stdout.isTTY === true, getTerminalFocused())) return
     const title = t('task-complete-notification')
     const message = preview ?? ''
-    if (resolveNotificationMethod(notificationSettings.method, process.platform) !== 'windows') {
+    const method = resolveNotificationMethod(notificationSettings.method, process.platform)
+    if (method === 'macos') {
+      void deliverTaskCompletionOnMacos(
+        { kind: 'done', title, message, sessionTitle: rawChannel.sessionTitle },
+        backendId,
+        {
+          pluginManager: pluginManagerOf(ctx),
+          canDispatch: () => channelOwnerCurrent(rawChannel) && notificationSettings.condition !== 'off',
+          notify: notifyMacosNotification,
+          terminal: (fallbackTitle, fallbackMessage) => ringTaskCompletion(taskNotifier, notificationSettings, fallbackTitle, fallbackMessage),
+          focus: () => resolveFocusTarget(process.env, rawChannel.sessionTitle),
+          sessionId: rawChannel.sessionRef.sessionId,
+        },
+      )
+      return
+    }
+    if (method !== 'windows') {
       taskNotifier.notify(title, message)
       return
     }
@@ -1134,7 +1291,7 @@ export async function apply(ctx: Context, runtimeConfig: RuntimeConfig<Config>, 
       t('approval-notification'),
       approvalNotificationMessage(notice.sessionTitle, notice.toolName, notice.reason),
       notice.backendId,
-      { stillWaiting },
+      { stillWaiting, kind: 'approval', sessionTitle: notice.sessionTitle },
     )
   }
   // /restart handoff diagnosis: the replacement process is marked by env and
@@ -1361,6 +1518,8 @@ export async function apply(ctx: Context, runtimeConfig: RuntimeConfig<Config>, 
       announceInterruption(t(notice.titleKey), notice.message, rawChannel.sessionRef.backendId, {
         yieldToExternal: notice.yieldToExternal,
         stillWaiting: () => questionStore.hasPendingRequest(request),
+        kind: notice.kind,
+        sessionTitle: rawChannel.sessionTitle,
       })
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error)
