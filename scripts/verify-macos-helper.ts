@@ -24,7 +24,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const sandbox = mkdtempSync(join(tmpdir(), 'dsh-macos-helper-'))
 process.on('exit', () => {
@@ -35,7 +35,7 @@ process.on('exit', () => {
   }
 })
 
-const { createMacosHelperBuilder } = await import('../src/ink/notify-helper/macos-helper.js')
+const { createMacosHelperBuilder, resolveNotifyHelperSources } = await import('../src/ink/notify-helper/macos-helper.js')
 const { shippedNotificationIcon } = await import('../src/ink/notify-assets.js')
 
 type ToolResult = { code: number | null, stdout: string, stderr: string }
@@ -55,6 +55,25 @@ assert.match(plist, /<key>CFBundleIdentifier<\/key><string>com\.dsh-tui\.notifie
 assert.match(plist, /<key>LSUIElement<\/key><true\/>/u, 'helper runs without a Dock icon')
 const icon = shippedNotificationIcon()
 assert.ok(icon !== undefined && existsSync(icon), 'shipped notification icon resolves')
+
+const runtimeLayout = join(sandbox, 'runtime-layout')
+const runtimeModule = join(runtimeLayout, 'lib/types/ink/notify-helper/macos-helper.js')
+const runtimeSource = join(runtimeLayout, 'src/ink/notify-helper/macos/main.swift')
+const runtimePlist = join(runtimeLayout, 'src/ink/notify-helper/macos/Info.plist')
+mkdirSync(dirname(runtimeSource), { recursive: true })
+writeFileSync(runtimeSource, '// fallback source\n', 'utf8')
+writeFileSync(runtimePlist, '<plist/>\n', 'utf8')
+const runtimeResolved = resolveNotifyHelperSources(pathToFileURL(runtimeModule).href)
+assert.equal(runtimeResolved.source, runtimeSource, 'runtime layout falls back to shipped src helper source')
+assert.equal(runtimeResolved.plist, runtimePlist, 'runtime layout falls back to shipped src Info.plist')
+const packagedSource = join(runtimeLayout, 'lib/types/ink/notify-helper/macos/main.swift')
+const packagedPlist = join(runtimeLayout, 'lib/types/ink/notify-helper/macos/Info.plist')
+mkdirSync(dirname(packagedSource), { recursive: true })
+writeFileSync(packagedSource, '// packaged source\n', 'utf8')
+writeFileSync(packagedPlist, '<plist/>\n', 'utf8')
+const packagedResolved = resolveNotifyHelperSources(pathToFileURL(runtimeModule).href)
+assert.equal(packagedResolved.source, packagedSource, 'packaged lib copy stays the first choice')
+assert.equal(packagedResolved.plist, packagedPlist, 'packaged lib Info.plist stays the first choice')
 
 function recordingRunner(calls: string[], failSwiftc = false): Runner {
   return async (file, args) => {

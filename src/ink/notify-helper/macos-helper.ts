@@ -7,8 +7,31 @@ import { logForDebugging } from '../../utils/debug.js'
 import { DATA_DIR } from '../../utils/paths.js'
 import { shippedNotificationIcon } from '../notify-assets.js'
 
-const SWIFT_SOURCE = fileURLToPath(new URL('./macos/main.swift', import.meta.url))
-const INFO_PLIST = fileURLToPath(new URL('./macos/Info.plist', import.meta.url))
+const SOURCE_CANDIDATES = [
+  './macos/main.swift',
+  '../../../../src/ink/notify-helper/macos/main.swift',
+] as const
+const PLIST_CANDIDATES = [
+  './macos/Info.plist',
+  '../../../../src/ink/notify-helper/macos/Info.plist',
+] as const
+
+/** Resolves shipped helper files from lib/types/ink/notify-helper or the package src fallback. */
+export function resolveNotifyHelperSources(
+  moduleUrl: string = import.meta.url,
+  exists: (path: string) => boolean = existsSync,
+): { source: string | undefined, plist: string | undefined } {
+  const find = (candidates: readonly string[]): string | undefined => {
+    for (const relative of candidates) {
+      const path = fileURLToPath(new URL(relative, moduleUrl))
+      if (exists(path)) return path
+    }
+    return undefined
+  }
+  return { source: find(SOURCE_CANDIDATES), plist: find(PLIST_CANDIDATES) }
+}
+
+const RESOLVED_SOURCES = resolveNotifyHelperSources()
 const HELPER_BUNDLE = 'DSHTUINotifier.app'
 const HELPER_EXE = 'Contents/MacOS/dsh-tui-notifier'
 const COMPILE_TIMEOUT_MS = 60_000
@@ -80,11 +103,17 @@ export function createMacosHelperBuilder(options: MacosHelperOptions = {}): { en
       log('notify macos helper: only available on darwin', { platform })
       return undefined
     }
+    const resolvedSource = RESOLVED_SOURCES.source
+    const resolvedPlist = RESOLVED_SOURCES.plist
+    if (resolvedSource === undefined || resolvedPlist === undefined) {
+      log('notify macos helper: source unreadable', { detail: `helper sources not found; looked for ${SOURCE_CANDIDATES.join(', ')}` })
+      return undefined
+    }
     let source: string
     let plist: string
     try {
-      source = readFileSync(SWIFT_SOURCE, 'utf8')
-      plist = readFileSync(INFO_PLIST, 'utf8')
+      source = readFileSync(resolvedSource, 'utf8')
+      plist = readFileSync(resolvedPlist, 'utf8')
     } catch (error) {
       log('notify macos helper: source unreadable', { detail: detailOf(error) })
       return undefined
@@ -178,7 +207,7 @@ export function createMacosHelperBuilder(options: MacosHelperOptions = {}): { en
     }
 
     const compiled = await run(compiler, [
-      '-O', '-framework', 'UserNotifications', '-framework', 'AppKit', '-o', stageExe, SWIFT_SOURCE,
+      '-O', '-framework', 'UserNotifications', '-framework', 'AppKit', '-o', stageExe, resolvedSource,
     ], { timeout: COMPILE_TIMEOUT_MS })
     if (compiled.code !== 0) {
       return fail(compiled.stderr.trim() || compiled.stdout.trim() || `swiftc exited ${compiled.code}`)
