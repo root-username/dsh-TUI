@@ -1220,17 +1220,18 @@ export async function apply(ctx: Context, runtimeConfig: RuntimeConfig<Config>, 
   const jumpBack = jumpBackForProcess()
   ctx.effect(() => () => jumpBack.cleanup())
   /**
-   * Announce a finished task: the channel's `onTaskComplete` payload and gate,
-   * with the Windows method resolved first (`auto` picks the toast there, D2).
+   * Announce a finished or failed turn: the channel's `onTaskComplete` /
+   * `onTaskError` payload and gate, with the platform method resolved first
+   * (`auto` picks the native transport on Windows and macOS).
    */
-  const announceTaskCompletion = (preview: string | undefined, backendId: string): void => {
+  const announceTurnNotice = (kind: 'done' | 'error', preview: string | undefined, backendId: string): void => {
     if (!notificationAlertsEnabled(notificationSettings, process.stdout.isTTY === true, getTerminalFocused())) return
-    const title = t('task-complete-notification')
+    const title = t(kind === 'done' ? 'task-complete-notification' : 'task-error-notification')
     const message = preview ?? ''
     const method = resolveNotificationMethod(notificationSettings.method, process.platform)
     if (method === 'macos') {
       void deliverTaskCompletionOnMacos(
-        { kind: 'done', title, message, sessionTitle: rawChannel.sessionTitle },
+        { kind, title, message, sessionTitle: rawChannel.sessionTitle },
         backendId,
         {
           pluginManager: pluginManagerOf(ctx),
@@ -2099,7 +2100,10 @@ export async function apply(ctx: Context, runtimeConfig: RuntimeConfig<Config>, 
     // channel's own settings reads look the section up by it.
     settingsNs: tuiSettingsNs,
     onTaskComplete: preview => {
-      if (!shadow) announceTaskCompletion(preview, rawChannel.sessionRef.backendId)
+      if (!shadow) announceTurnNotice('done', preview, rawChannel.sessionRef.backendId)
+    },
+    onTaskError: preview => {
+      if (!shadow) announceTurnNotice('error', preview, rawChannel.sessionRef.backendId)
     },
     settingsService: tuiSettings,
     // The backend reports its model with its first turn (`system/init`);

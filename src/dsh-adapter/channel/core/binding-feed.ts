@@ -328,7 +328,7 @@ export function createBindingFeed(ctx: { readonly logger: ChannelHostLogger }, d
   owner: ChannelOwner
   binding: ChannelBinding
   state: ChannelState
-  options: Pick<ChannelLaunchOptions, 'interaction' | 'onTaskComplete'>
+  options: Pick<ChannelLaunchOptions, 'interaction' | 'onTaskComplete' | 'onTaskError'>
   inputConvergence: InputConvergence
   /** The projector's channel-side dependencies; `jobs` and `pricingWindow`
    *  stay writable until the channel starts (`configureProjection`). */
@@ -360,7 +360,9 @@ export function createBindingFeed(ctx: { readonly logger: ChannelHostLogger }, d
     ownsCompactionProgress: () => deps.hooks().ownsCompactionProgress?.() ?? false,
     ...(deps.onReset === undefined ? {} : { onReset: deps.onReset }),
     warn: message => ctx.logger.warn(message),
-    taskCompletion: deps.options.onTaskComplete === undefined ? undefined : createTaskCompletion(state, owner, deps.options.onTaskComplete),
+    taskCompletion: deps.options.onTaskComplete === undefined && deps.options.onTaskError === undefined
+      ? undefined
+      : createTaskCompletion(state, owner, deps.options.onTaskComplete ?? (() => undefined), deps.options.onTaskError),
   })
 
   /** Forget every per-session projection ledger: the projector's and the

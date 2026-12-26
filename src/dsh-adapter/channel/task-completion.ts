@@ -6,8 +6,18 @@ import { notificationText } from '../../ink/terminal-notification.js'
 import type { ChannelOwner } from './owner.js'
 import type { ChannelState } from './types.js'
 
-/** Notify once a successful live turn has settled with no automatic follow-up. */
-export function createTaskCompletion(state: ChannelState, owner: ChannelOwner, notify: (preview?: string) => void) {
+/**
+ * Notify once a successful live turn has settled with no automatic follow-up,
+ * and once for each failed live turn. Completion waits for idle and honors
+ * queued follow-ups and active goals; a failure notifies even while a goal or
+ * follow-up continues.
+ */
+export function createTaskCompletion(
+  state: ChannelState,
+  owner: ChannelOwner,
+  notify: (preview?: string) => void,
+  notifyError?: (preview?: string) => void,
+) {
   let generation = -1
   let completedTurn = -1
   let pending = false
@@ -15,9 +25,14 @@ export function createTaskCompletion(state: ChannelState, owner: ChannelOwner, n
   let responseSeq = -1
   let preview: string | undefined
   let timer: ReturnType<typeof setImmediate> | undefined
+  let errorQueue: Array<string | undefined> = []
+  let errorTimer: ReturnType<typeof setImmediate> | undefined
   const reset = (): void => {
     if (timer !== undefined) clearImmediate(timer)
     timer = undefined
+    if (errorTimer !== undefined) clearImmediate(errorTimer)
+    errorTimer = undefined
+    errorQueue = []
     completedTurn = -1
     pending = false
     responseTurn = undefined
@@ -50,6 +65,19 @@ export function createTaskCompletion(state: ChannelState, owner: ChannelOwner, n
       } else if (event.type === 'turn.end' && event.turn > completedTurn) {
         completedTurn = event.turn
         pending = event.reason.kind === 'completed'
+        if (event.reason.kind === 'error' && notifyError !== undefined) {
+          const detail = notificationText(event.reason.message)
+          errorQueue.push(detail || (event.turn === responseTurn ? preview : undefined))
+          if (errorTimer === undefined) {
+            errorTimer = setImmediate(() => {
+              errorTimer = undefined
+              const queued = errorQueue
+              errorQueue = []
+              if (!current() || state.status === 'disposed') return
+              for (const message of queued) notifyError?.(message)
+            })
+          }
+        }
       }
     }
     if (!pending || timer !== undefined) return

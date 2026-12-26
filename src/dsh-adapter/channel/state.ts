@@ -42,6 +42,8 @@ export class StartupOpenError extends Error {
 export interface ChannelLaunchOptions {
   /** Host notification effect with the last settled reply's preview, when present. */
   onTaskComplete?: (preview?: string) => void
+  /** Host notification effect when a live turn ends with an error; carries the error or last preview. */
+  onTaskError?: (preview?: string) => void
   /**
    * This boot resumed the session after a TUI restart (`/restart`,
    * `restart_session`). The turn the teardown cancelled then reads as

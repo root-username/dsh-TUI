@@ -102,10 +102,12 @@ const ctx = {
 const first = new FakeSession('first')
 const second = new FakeSession('second')
 let completed = 0
+const errors: (string | undefined)[] = []
 const channel = createChannel(ctx, first, {
   model: 'fake', provider: '', cwd: first.cwd, activity: false,
   openSession: async () => second,
   onTaskComplete: preview => { completed += 1; notifier.notify(t('task-complete-notification'), preview) },
+  onTaskError: preview => { errors.push(preview); notifier.notify(t('task-error-notification'), preview) },
 })
 
 try {
@@ -311,13 +313,21 @@ try {
   first.emit([], false)
   await nextDispatch()
   assert.equal(completed, 1, 'duplicate end and quiet batches do not repeat a notification')
-  for (const [turn, reason] of [[2, { kind: 'aborted' }], [3, { kind: 'interrupted' }], [4, { kind: 'error', message: 'fixture' }]] as const) {
+  for (const [turn, reason] of [[2, { kind: 'aborted' }], [3, { kind: 'interrupted' }]] as const) {
     first.start(turn)
     first.end(turn, reason)
     first.idle()
     await nextDispatch()
     assert.equal(completed, 1, `${reason.kind} stays quiet`)
+    assert.equal(errors.length, 0, `${reason.kind} never notifies as an error`)
   }
+  first.start(4)
+  first.end(4, { kind: 'error', message: 'fixture' })
+  first.idle()
+  await nextDispatch()
+  assert.equal(completed, 1, 'an error turn does not count as a completed task')
+  assert.deepEqual(errors, ['fixture'], 'a failed live turn reports its error message')
+  assert.equal(writes.pop(), osc(9, 'dsh-TUI · Turn failed: fixture'), 'the error notification has its own title and body')
   first.start(5)
   first.reply(5, 'Intermediate reply', 50)
   channel.submit('follow up')
@@ -461,6 +471,78 @@ try {
     assert.equal(previews.length, 8)
   } finally {
     replyChannel.releaseContributions()
+  }
+
+  // Failed turns notify even while a goal or queued follow-up continues, carry
+  // the normalized error text or the last reply preview, and stay quiet on
+  // replay, duplicate turn.end, aborted/interrupted turns and disposal.
+  {
+    const errorSession = new FakeSession('error-turns')
+    const errorNotices: (string | undefined)[] = []
+    const errorChannel = createChannel(ctx, errorSession, {
+      model: 'fake', provider: '', cwd: errorSession.cwd, activity: false,
+      onTaskError: preview => { errorNotices.push(preview) },
+    })
+    try {
+      errorSession.emit([{ type: 'turn.end', turn: 0, reason: { kind: 'error', message: 'replayed' }, time: 1 }], true)
+      await nextDispatch()
+      assert.deepEqual(errorNotices, [], 'replayed error turns stay quiet')
+
+      errorSession.start(0)
+      errorSession.reply(0, 'Partial answer', 1)
+      errorSession.end(0, { kind: 'error', message: ' \u001b[31mboom\u001b[0m\nsecond line ' })
+      errorSession.idle()
+      await nextDispatch()
+      assert.deepEqual(errorNotices, ['boom second line'], 'the error message beats the preview and is normalized')
+
+      errorSession.start(1)
+      errorSession.reply(1, 'Preview fallback', 2)
+      errorSession.end(1, { kind: 'error', message: '   ' })
+      errorSession.idle()
+      await nextDispatch()
+      assert.deepEqual(errorNotices.slice(1), ['Preview fallback'], 'an empty error message falls back to the turn preview')
+
+      errorSession.start(2)
+      errorSession.reply(2, 'Goal preview', 3)
+      errorSession.emit([{ type: 'goal.change', operation: 'set', goal: { id: 'goal', revision: 1, objective: 'fixture', phase: 'active', maxGoalRounds: 5 } }])
+      errorSession.end(2, { kind: 'error', message: 'goal failed' })
+      errorSession.idle()
+      await nextDispatch()
+      assert.deepEqual(errorNotices.slice(2), ['goal failed'], 'an active goal does not suppress the error notice')
+
+      errorSession.start(3)
+      errorSession.reply(3, 'Queued preview', 4)
+      errorChannel.submit('follow up')
+      await nextDispatch()
+      assert.ok(errorChannel.pending.length > 0)
+      errorSession.end(3, { kind: 'error', message: 'queued failed' })
+      errorSession.idle()
+      await nextDispatch()
+      assert.deepEqual(errorNotices.slice(3), ['queued failed'], 'a queued follow-up does not suppress the error notice')
+
+      errorSession.start(4)
+      errorSession.end(4, { kind: 'error', message: 'duplicate' })
+      errorSession.end(4, { kind: 'error', message: 'duplicate' })
+      errorSession.idle()
+      await nextDispatch()
+      assert.deepEqual(errorNotices.slice(4), ['duplicate'], 'duplicate turn.end does not repeat the error notice')
+
+      for (const [turn, reason] of [[5, { kind: 'aborted' }], [6, { kind: 'interrupted' }]] as const) {
+        errorSession.start(turn)
+        errorSession.end(turn, reason)
+        errorSession.idle()
+        await nextDispatch()
+      }
+      assert.equal(errorNotices.length, 5, 'aborted and interrupted turns never notify as errors')
+
+      errorSession.start(7)
+      errorSession.end(7, { kind: 'error', message: 'disposed' })
+      errorChannel.releaseContributions()
+      await nextDispatch()
+      assert.equal(errorNotices.length, 5, 'disposal cancels a queued error notice')
+    } finally {
+      errorChannel.releaseContributions()
+    }
   }
   setXtversionName('Ghostty 1.2.0')
   assert.equal(getNotificationProtocol(), 'osc777', 'existing terminal probe supports native titles over SSH without TERM_PROGRAM')

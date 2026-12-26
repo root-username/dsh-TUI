@@ -284,6 +284,7 @@ const dict = {
   'subagent-status-unknown': { zh: '状态未知', en: 'status unknown' },
   'subagent-task-fallback': { zh: '{{kind}} 任务', en: '{{kind}} task' },
   'task-complete-notification': { zh: 'dsh-TUI · 任务已完成', en: 'dsh-TUI · Task complete' },
+  'task-error-notification': { en: 'dsh-TUI · Turn failed' },
   'approval-notification': { zh: 'dsh-TUI · 等待授权', en: 'dsh-TUI · Approval needed' },
   'question-notification': { zh: 'dsh-TUI · 等待回答', en: 'dsh-TUI · Waiting for your answer' },
   'plan-review-notification': { zh: 'dsh-TUI · 计划评审', en: 'dsh-TUI · Plan review' },
