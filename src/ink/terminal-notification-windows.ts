@@ -22,11 +22,10 @@
 
 import { spawn } from 'node:child_process'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
-import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { logForDebugging } from '../utils/debug.js'
 import { clipToWidthGraphemes } from './terminal-notification.js'
+import { shippedNotificationIcon } from './notify-assets.js'
 import { execFileNoThrow } from '../utils/execFileNoThrow.js'
 import type { ExecFileNoThrowOptions, ExecFileNoThrowResult } from '../utils/execFileNoThrow.js'
 
@@ -47,34 +46,6 @@ export const TOAST_AUMID = 'dsh-tui'
  * success signal this module reports (D11).
  */
 export const AUMID_REGISTRY_KEY = `HKCU\\Software\\Classes\\AppUserModelId\\${TOAST_AUMID}`
-
-/**
- * The icon the AUMID registers, and the two depths it can be found at: tsc
- * emits this module into `lib/types/ink/` (the packaged tree) while the source
- * sits at `src/ink/` (the repo), so the same pair of relative paths
- * `components/maidPortrait.tsx` resolves its art with. `assets` is in the
- * package's `files`, so an installed package really ships it.
- *
- * The shell resolves `IconUri` with no working directory of ours, and the UAT
- * (2026-10-16) found the previous value - in-box `powershell.exe`, an executable
- * with no icon index - rendering no icon at all. A path that does not exist is
- * therefore worse than no icon: it leaves nothing to diagnose.
- */
-const TOAST_ICON_CANDIDATES = [
-  '../../../assets/whale-girl/whale-girl.png',
-  '../../assets/whale-girl/whale-girl.png',
-]
-
-/**
- * The image file this package ships for the toast, or undefined when the
- * install has none (a pruned tree, a layout change) - {@link registerAumid}
- * then registers no icon rather than a broken one.
- */
-function shippedToastIcon(): string | undefined {
-  return TOAST_ICON_CANDIDATES
-    .map(relative => fileURLToPath(new URL(relative, import.meta.url)))
-    .find(candidate => existsSync(candidate))
-}
 
 /** `reg.exe` answers in milliseconds; a write that takes longer is stuck, not slow. */
 const REGISTRY_TIMEOUT_MS = 15_000
@@ -295,7 +266,7 @@ export interface WindowsToastTransportOptions {
   /** Registry port; defaults to in-box `reg.exe` on this module's own HKCU keys. */
   registry?: RegistryPort
   /**
-   * Where the toast's icon comes from; defaults to {@link shippedToastIcon},
+   * Where the toast's icon comes from; defaults to {@link shippedNotificationIcon},
    * which looks for the file the package ships. `undefined` registers no icon
    * at all rather than a path the shell cannot read.
    */
@@ -391,7 +362,7 @@ export function createWindowsToastTransport(options: WindowsToastTransportOption
   const now = options.now ?? Date.now
   const tools = toolsFor(env)
   const registry = options.registry ?? regExeRegistry(run, tools)
-  const icon = options.iconPath ?? shippedToastIcon
+  const icon = options.iconPath ?? shippedNotificationIcon
 
   let settled: Registration | undefined
   let pending: Promise<Registration> | undefined
