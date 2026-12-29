@@ -20,6 +20,7 @@ import type { ChannelHostLogger } from '../channel-host.js'
 import type { AgentEvent, AgentEventMeta, AgentEventOf } from '../../../agent/events.js'
 import type { AgentSession } from '../../../agent/session.js'
 import { attachInteraction } from '../../../channel/interaction.js'
+import { confirmSuggestionDelivery } from '../../../channel/promptSuggestions.js'
 import { createChannelProjection, type ChannelProjection, type ChannelProjectionDeps } from '../../../channel/projection.js'
 import { t } from '../../../i18n.js'
 import { logForDebugging } from '../../../utils/debug.js'
@@ -179,6 +180,9 @@ export function createSessionBatchRouter(deps: {
     let progressOnly = batch.length > 0
     for (const [index, event] of batch.entries()) {
       switch (event.type) {
+        case 'user.message':
+          if (event.source === 'user') confirmSuggestionDelivery(deps.state.sessionId, event.id, event.text)
+          break
         case 'turn.start':
           if (!meta.replay) turnStarts += 1
           break

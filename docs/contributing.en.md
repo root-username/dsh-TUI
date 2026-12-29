@@ -696,6 +696,11 @@ guide owns detailed contracts such as the toolchain and verification matrix.
 - Skill commands stay out of LOCAL_COMMANDS: user-invocable skills discovered by
   DSH are merged from the registry as dispatch commands. Names must be parseable
   kebab-case and must not collide with a local command.
+- The optional composer suggestions service takes a command argument and a JSON
+  object on stdin, then returns one JSON object. The client confirms submissions
+  from the native transcript event's message ID. Run
+  `node --import tsx/esm --test scripts/verify-prompt-suggestions.ts` alongside
+  the Ctrl+Enter and compact-queue regressions after changing these paths.
 - Keep `ask_user_question` serialized through `QuestionStore`; concurrent
   questions are intentionally presented FIFO and summarized after completion.
 - A timed questionnaire wait is counted by the host and **only while no answer UI

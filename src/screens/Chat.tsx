@@ -26,6 +26,7 @@ import { formatClock } from '../trajectory/format.js'
 import { homeDir } from '../utils/paths.js'
 import { displayWorkingDirectory } from '../sessions/format.js'
 import { sessionWorkingDirectory } from '../channel/working-directory.js'
+import { configuredSuggestionIO } from '../channel/promptSuggestions.js'
 import { parkForegroundWait } from '../channel/foreground-park.js'
 import { execFileNoThrow } from '../utils/execFileNoThrow.js'
 import type { LlmModelInfo, LlmProviderInfo } from '../adapter/ports/channel-view.js'
@@ -3745,6 +3746,30 @@ export function Chat({
         if (channel.sessionTitle) lines.push(t('status-title', { title: channel.sessionTitle }))
         setHelpOpen(false)
         channel.pushLocal('/status', lines)
+        return true
+      }
+      case 'suggestions': {
+        const io = configuredSuggestionIO()
+        if (!process.env.DSH_TUI_SUGGESTIONS_CLI) return false
+        const [action = 'last', id, extra] = rawInput.trim().split(/\s+/u).filter(Boolean)
+        const label = `/suggestions ${action}`
+        setHelpOpen(false)
+        if ((action !== 'last' && action !== 'history' && action !== 'stats' && action !== 'profile')
+          || extra !== undefined || (id && (action === 'stats' || action === 'profile'))) {
+          channel.pushLocal('/suggestions', [t('prompt-suggestion-usage')])
+          return true
+        }
+        if (!io) {
+          channel.pushLocal(label, [t('prompt-suggestion-unavailable')])
+          return true
+        }
+        const session = channel.sessionId
+        void io(action, { ...(id ? { suggestion_id: id } : action === 'last' || action === 'history' ? { session_id: session } : {}), limit: 8 })
+          .then(result => {
+            if (channel.sessionId !== session) return
+            const text = result === undefined ? t('prompt-suggestion-unavailable') : JSON.stringify(result, null, 2)
+            channel.pushLocal(label, text.split('\n').map(line => cleanRenderText(line, COMMAND_RESULT_CELLS)))
+          })
         return true
       }
       case 'cost': {

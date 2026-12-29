@@ -1,5 +1,6 @@
 import { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
 import type { AgentSession } from '../../agent/session.js'
+import { bindSuggestionDelivery, captureSuggestionDelivery, removeSuggestionDelivery } from '../../channel/promptSuggestions.js'
 import { t } from '../../i18n.js'
 import { logForDebugging } from '../../utils/debug.js'
 import {
@@ -56,6 +57,7 @@ export interface UserTextOrigin {
   readonly attachedContexts: readonly AttachedContext[]
   /** The user-cancel count at enqueue (see the `cancelSeq` parameter). */
   readonly cancelSeq: number
+  readonly suggestionDelivery?: NonNullable<ReturnType<typeof captureSuggestionDelivery>>
 }
 
 /** Input FIFO, staged attachments and decision notice timers share one lifetime. */
@@ -249,9 +251,21 @@ export function createInputDelivery(
     // and nothing re-delivers it by itself.
     if (cancelSeq !== undefined && cancelSeq() !== origin.cancelSeq) {
       if (attach !== undefined) attachedByMessageId.delete(message.id)
+      void bindSuggestionDelivery(message.id, origin.suggestionDelivery)
       untrackPending(message.id, true)
       notify(t('input-parked-after-stop'), { color: 'warning', timeoutMs: 6000 })
       return
+    }
+    const stagedSuggestion = bindSuggestionDelivery(message.id, origin.suggestionDelivery)
+    if (stagedSuggestion !== undefined) {
+      await stagedSuggestion
+      if (!current(origin)) return
+      if (cancelSeq !== undefined && cancelSeq() !== origin.cancelSeq) {
+        if (attach !== undefined) attachedByMessageId.delete(message.id)
+        untrackPending(message.id, true)
+        notify(t('input-parked-after-stop'), { color: 'warning', timeoutMs: 6000 })
+        return
+      }
     }
     try {
       // The message id IS the clientMessageId every ledger above keys on; the
@@ -274,6 +288,7 @@ export function createInputDelivery(
         // A backend that is certain it never ran the input asks for it back
         // (`dropped`), like an ended session: keep the text as a dock row.
         const hold = result.dropped === true || origin.session.status === 'disposed'
+        if (!hold) removeSuggestionDelivery(message.id)
         untrackPending(message.id, hold)
         // A refusal with no reason is still a refusal: say so, or the send
         // looks successful while nothing was queued.
@@ -289,6 +304,7 @@ export function createInputDelivery(
       if (onAccepted !== undefined && current(origin)) onAccepted()
     } catch (error) {
       if (attach !== undefined) attachedByMessageId.delete(message.id)
+      removeSuggestionDelivery(message.id)
       untrackPending(message.id)
       throw error
     }
@@ -467,7 +483,9 @@ export function createInputDelivery(
     contexts?: readonly AttachedContext[],
     options?: { readonly consumeContexts?: boolean; readonly onAccepted?: () => void },
   ): void => {
-    const captured = captureOrigin(options?.consumeContexts !== false)
+    const snapshot = captureOrigin(options?.consumeContexts !== false)
+    const suggestionDelivery = captureSuggestionDelivery(snapshot.session.ref.sessionId, text)
+    const captured = suggestionDelivery === undefined ? snapshot : { ...snapshot, suggestionDelivery }
     // A dock re-send carries the contexts the row saved: the live chips were
     // consumed by the submission that was refused (#1651). `captureOrigin`
     // already took whatever the user staged since, so merge — never replace —

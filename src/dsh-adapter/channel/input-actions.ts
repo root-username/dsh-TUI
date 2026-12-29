@@ -4,6 +4,7 @@ import type { AgentSession, CancelOutcome } from '../../agent/session.js'
 import { t } from '../../i18n.js'
 import { touchSession } from '../../sessionHistory.js'
 import { parkForegroundWait } from '../../channel/foreground-park.js'
+import { retrySuggestionDelivery } from '../../channel/promptSuggestions.js'
 import type { AttachedContext, ChannelState, ComposerImageRef, ComposerSubmission, PendingMessage, SteerOptions } from './types.js'
 
 export interface InputConvergence {
@@ -326,7 +327,7 @@ export function createInputActions(
       state.emit()
       for (const entry of ready) {
         touch(state.agentId)
-        dispatchUserText(entry.text, 'followup', entry.images, undefined, entry.contexts)
+        retrySuggestionDelivery(entry.id, () => dispatchUserText(entry.text, 'followup', entry.images, undefined, entry.contexts))
       }
       return ready.length
     },
@@ -456,7 +457,9 @@ export function createInputActions(
           // row carries the "send to Chat" contexts its original submission
           // did, and their chips are gone: forward them or the model loses
           // that context.
-          dispatchUserText(entry.text, 'followup', entry.images, undefined, entry.contexts)
+          const send = () => dispatchUserText(entry.text, 'followup', entry.images, undefined, entry.contexts)
+          if ('id' in entry) retrySuggestionDelivery(entry.id, send)
+          else send()
         }
       }
       // Let cancel finish its synchronous inbox bookkeeping before waking.

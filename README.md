@@ -488,6 +488,14 @@ editor · `Ctrl+Z` word-level draft undo · `Ctrl+V` paste · `Ctrl+L` redraw ·
 `Alt+R` continue the last session on the launchpad · `?` shortcuts · `←` session
 manager. Every combo is remappable under `/settings` → `Shortcuts`.
 
+**Optional composer suggestions.** Set `DSH_TUI_SUGGESTIONS_CLI` to an absolute path
+to a local Python suggestions service. `Alt+E` requests an insertion at the
+caret and `Tab` accepts it when no editor, menu or running turn owns the key.
+`Ctrl+Y` restores a suggestion fragment cut from the same draft. Use
+`/suggestions last`, `history`, `stats` or `profile` to inspect the local service.
+Set `DSH_TUI_SUGGESTIONS_CODEX` to an absolute Codex executable to enable
+suggestions in empty conversations. Leave the service path empty to disable it.
+
 **Mouse (fullscreen).** Drag to select and copy, double or triple click a word or
 line, click tool cards, timeline ticks and `[Image #N]` previews. Inline mode uses
 the terminal's native selection.

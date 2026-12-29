@@ -4,6 +4,7 @@ import React from 'react'
 import { sanitizeEditableText, sanitizePastedText } from '../utils/inputPaste.js'
 import { unlink } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { t } from '../i18n.js'
 import { Box, Text, useInput, useTerminalSize, useTheme, type ScrollBoxHandle } from '../ui.js'
 import { COMPOSER_IMAGE_TOKEN, imageTokenSpans, imageTokenAround, snapOffImageToken, expandImageTokenRange, type ImageTokenSpan } from './composerImageTokens.js'
@@ -61,6 +62,11 @@ import { OverlayAbove, useOverlayListRows } from './OverlayAbove.js'
 import { listWindow } from './listWindow.js'
 import { SuggestionCard, cardContentWidth } from './SuggestionCard.js'
 import {
+  configuredSuggestionIO, cutSuggestionOrigins, editSuggestionOrigins, NO_ORIGINS,
+  PromptSuggestions, suggestionIsRequested, withSuggestionDelivery, removeSuggestionDelivery,
+  type PromptSuggestion, type SuggestionOrigins, type SuggestionSnapshot, type SuggestionSpan,
+} from '../channel/promptSuggestions.js'
+import {
   filterLiveImageBindings,
   isUsableDraftSnapshot,
   resolveBindingGeneration,
@@ -92,6 +98,8 @@ const HOME_BUTTON_COLS = stringWidth(HOME_BUTTON_TEXT)
 interface PromptHistoryEntry {
   readonly text: string
   readonly images: readonly ComposerImageRef[]
+  readonly suggestionOrigins?: SuggestionOrigins
+  readonly suggestionDraftId?: string
 }
 
 /**
@@ -140,6 +148,8 @@ interface VimUndoEntry extends PromptHistoryEntry {
   readonly cursor: number
 }
 
+type SuggestionEdit = { start: number; end: number; added?: readonly SuggestionSpan[] } | { restore: SuggestionOrigins }
+
 /** Undo depth for both stacks (draft `Ctrl+Z` and vim `u`). */
 const UNDO_LIMIT = 100
 /** Total characters kept across all snapshots; the oldest are dropped first. */
@@ -170,7 +180,7 @@ function diffSpan(
   next: string,
   cursorBefore: number,
   cursorAfter: number,
-): { start: number; inserted: string } {
+): { start: number; inserted: string; previousEnd: number } {
   let start = 0
   const common = Math.min(prev.length, next.length, cursorBefore, cursorAfter)
   while (start < common && prev.charCodeAt(start) === next.charCodeAt(start)) start++
@@ -184,7 +194,7 @@ function diffSpan(
     prevEnd--
     nextEnd--
   }
-  return { start, inserted: next.slice(start, nextEnd) }
+  return { start, inserted: next.slice(start, nextEnd), previousEnd: prevEnd }
 }
 
 /**
@@ -747,6 +757,16 @@ export function PromptInput({
   // while still handing the draft back.
   const [value, setValue] = React.useState('')
   const [cursor, setCursor] = React.useState(0)
+  const [promptSuggestion, setPromptSuggestion] = React.useState<PromptSuggestion>()
+  const [promptSuggestions] = React.useState(() => {
+    const io = configuredSuggestionIO()
+    return io === undefined ? undefined : new PromptSuggestions(io, setPromptSuggestion)
+  })
+  const suggestionOrigins = React.useRef<SuggestionOrigins>(NO_ORIGINS)
+  const suggestionDraftId = React.useRef('')
+  const suggestionYank = React.useRef<{ text: string; spans: readonly SuggestionSpan[] } | null>(null)
+  const lastAutomaticSuggestion = React.useRef('')
+  React.useEffect(() => () => promptSuggestions?.invalidate('unmounted'), [promptSuggestions])
   /**
    * Adopt the owner's draft ONCE, after mount.
    *
@@ -770,6 +790,8 @@ export function PromptInput({
     draftCache.current = null
     if (!isUsableDraftSnapshot(snapshot, String(channel.agentId), resolveBindingGeneration(channel))) return
     const text = snapshot.value
+    suggestionOrigins.current = snapshot.suggestionOrigins ?? NO_ORIGINS
+    suggestionDraftId.current = snapshot.suggestionDraftId ?? ''
     // Carried edit state, restored ahead of the text: the chip, the
     // fullscreen editor and the vim mode/submode come back with the draft —
     // and they come back even with NO text, because they are modes rather
@@ -833,6 +855,7 @@ export function PromptInput({
    * capabilities only it kept alive.
    */
   const draftUndoRef = React.useRef<DraftUndoEntry[]>([])
+  const draftRedoRef = React.useRef<DraftUndoEntry[]>([])
   /**
    * Vim NORMAL-mode undo stack (vim `u`), deliberately separate from
    * `draftUndoRef`: unifying the two transaction models is a user-visible vim
@@ -984,6 +1007,7 @@ export function PromptInput({
       if (current === stageId) return true
     }
     return draftUndoRef.current.some(entry => entry.images.some(image => image.stageId === stageId))
+      || draftRedoRef.current.some(entry => entry.images.some(image => image.stageId === stageId))
       || vimUndoRef.current.some(entry => entry.images.some(image => image.stageId === stageId))
       || history.current.some(entry => entry.images.some(image => image.stageId === stageId))
       || historyDraft.current.images.some(image => image.stageId === stageId)
@@ -995,8 +1019,9 @@ export function PromptInput({
     }
   }
   const clearDraftUndo = (): void => {
-    const previous = draftUndoRef.current
+    const previous = [...draftUndoRef.current, ...draftRedoRef.current]
     draftUndoRef.current = []
+    draftRedoRef.current = []
     discardUnretainedImages(previous.flatMap(entry => entry.images.map(image => image.stageId)))
   }
   const clearVimUndo = (): void => {
@@ -1077,7 +1102,10 @@ export function PromptInput({
       }
     }
     pushDraftUndo(
-      { text: prev, cursor: prevCursor, images: imageRefsFor(prev), block },
+      {
+        text: prev, cursor: prevCursor, images: imageRefsFor(prev), block,
+        suggestionOrigins: suggestionOrigins.current, suggestionDraftId: suggestionDraftId.current,
+      },
       kind,
       mode === 'group' ? caretAfter : null,
       // A sealed step never groups, so only a groupable deletion needs (and
@@ -1102,13 +1130,16 @@ export function PromptInput({
           cursor: cursorRef.current,
           images: imageRefsFor(valueRef.current),
           block: foldBlockRef.current,
+          suggestionOrigins: suggestionOrigins.current,
+          suggestionDraftId: suggestionDraftId.current,
         },
         'clear',
         null,
       )
     }
     discardDraftImages({ keepUndo: true })
-    setInput('', 0, 'silent')
+    setInput('', 0, 'silent', undefined, { restore: NO_ORIGINS })
+    suggestionDraftId.current = ''
     setSelectedCommand(0)
     setFileSelected(0)
   }
@@ -1351,6 +1382,7 @@ export function PromptInput({
         vimEnabled: vimEnabledRef.current,
         vimInsert: vimInsertRef.current,
         images,
+        ...(suggestionDraftId.current ? { suggestionDraftId: suggestionDraftId.current, suggestionOrigins: suggestionOrigins.current } : {}),
       }
     }
   }, [])
@@ -1610,6 +1642,7 @@ export function PromptInput({
     cursorOffset = next.length,
     undo: UndoMode = 'group',
     snapshotBlock?: DraftUndoEntry['block'],
+    suggestionEdit?: SuggestionEdit,
   ) => {
     // Apply the same ingress normalization to fills/history/editor results as
     // to paste. Map the requested caret through the sanitized prefix so an
@@ -1672,7 +1705,26 @@ export function PromptInput({
       if (dockSelectedRef.current !== null) setDockSelected(null)
       if (undo === 'reset') clearDraftUndo()
       else if (undo !== 'silent') {
+        const redo = draftRedoRef.current
+        draftRedoRef.current = []
+        discardUnretainedImages(redo.flatMap(entry => entry.images.map(image => image.stageId)))
         recordDraftEdit(prev, prevCursor, snapshotBlock === undefined ? block : snapshotBlock, next, offset, undo)
+      }
+    }
+    if (promptSuggestions !== undefined && (next !== prev || offset !== prevCursor || suggestionEdit !== undefined)) {
+      promptSuggestions.invalidate('edited')
+      if (suggestionEdit && 'restore' in suggestionEdit) {
+        suggestionOrigins.current = suggestionEdit.restore
+      } else if (undo === 'reset') {
+        suggestionOrigins.current = NO_ORIGINS
+        suggestionDraftId.current = ''
+        suggestionYank.current = null
+      } else if (next !== prev || suggestionEdit !== undefined) {
+        const diff = suggestionEdit === undefined ? diffSpan(prev, next, prevCursor, offset) : undefined
+        const start = suggestionEdit?.start ?? diff?.start ?? 0
+        const end = suggestionEdit?.end ?? diff?.previousEnd ?? start
+        const length = next.length - prev.length + end - start
+        suggestionOrigins.current = editSuggestionOrigins(suggestionOrigins.current, start, end, length, suggestionEdit?.added)
       }
     }
     // The synchronous mirrors are what batch-dispatched events (one stdin
@@ -1699,7 +1751,7 @@ export function PromptInput({
     if (start >= end) return
     const text = valueRef.current
     const range = expandImageTokenRange(boundImageSpans(text), start, end)
-    setInput(text.slice(0, range.start) + text.slice(range.end), range.start, undo)
+    setInput(text.slice(0, range.start) + text.slice(range.end), range.start, undo, undefined, range)
   }
 
   /**
@@ -1869,7 +1921,10 @@ export function PromptInput({
     restoreDraftImages(historyDraft.current)
     // A recall is not undoable (D4): `restoreDraftImages` just ended the
     // history, so the restore must not push a step of its own.
-    setInput(historyDraft.current.text, historyDraft.current.text.length, 'silent')
+    setInput(historyDraft.current.text, historyDraft.current.text.length, 'silent', undefined, {
+      restore: historyDraft.current.suggestionOrigins ?? NO_ORIGINS,
+    })
+    suggestionDraftId.current = historyDraft.current.suggestionDraftId ?? ''
   }
 
   const rememberHistory = (text: string, images: readonly ComposerImageRef[]): void => {
@@ -1917,6 +1972,10 @@ export function PromptInput({
     syncImageGeneration()
     advanceDraftRevision()
     replaceDraftImages(entry.images)
+    promptSuggestions?.invalidate('draft_recalled')
+    suggestionOrigins.current = NO_ORIGINS
+    suggestionDraftId.current = ''
+    suggestionYank.current = null
     // A recall is not undoable (D4): both stacks end with the draft it replaced.
     clearDraftUndo()
     clearVimUndo()
@@ -1929,13 +1988,23 @@ export function PromptInput({
    * Ctrl+Z walks further back instead of pushing what it just left. Vim `u`
    * uses its own stack (see {@link vimUndoRef}).
    */
-  const undoDraft = (): void => {
+  const undoDraft = (redo = false): void => {
     // A session replacement invalidates the whole stack. Check that BEFORE
     // popping: restoring first and discarding afterwards would put the old
     // session's text (and its image tokens) back into the new composer.
     syncImageGeneration()
-    const entry = draftUndoRef.current.pop()
+    const entry = (redo ? draftRedoRef : draftUndoRef).current.pop()
     if (entry === undefined) return
+    const origins = suggestionOrigins.current
+    if (promptSuggestions && (redo || origins.ids.length > 0 || (entry.suggestionOrigins?.ids.length ?? 0) > 0)) {
+      const current: DraftUndoEntry = {
+        text: valueRef.current, cursor: cursorRef.current, images: imageRefsFor(valueRef.current), block: foldBlockRef.current,
+        suggestionOrigins: origins, suggestionDraftId: suggestionDraftId.current,
+        atMs: now(), caretAfter: null, kind: 'clear', deleteRun: null,
+      }
+      if (redo) pushDraftUndo(current, 'clear', null)
+      else draftRedoRef.current.push(current)
+    }
     advanceDraftRevision()
     replaceDraftImages(entry.images)
     // Drop the live block first: setInput's atomicity rules describe the block
@@ -1943,7 +2012,8 @@ export function PromptInput({
     // snapshot's. The snapshot's own block goes back afterwards, and only if
     // its range still fits the text it was captured from.
     updateFoldBlock(null)
-    setInput(entry.text, entry.cursor, 'silent')
+    setInput(entry.text, entry.cursor, 'silent', undefined, { restore: entry.suggestionOrigins ?? NO_ORIGINS })
+    suggestionDraftId.current = entry.suggestionDraftId ?? ''
     const block =
       entry.block !== null && entry.block.start < entry.block.end && entry.block.end <= entry.text.length
         ? entry.block
@@ -1983,7 +2053,7 @@ export function PromptInput({
     rememberHistory(trimmed, images)
     onModelSend?.(trimmed)
     try {
-      channel.submit(trimmed, images)
+      withSuggestionDelivery(channel.sessionId, suggestionOrigins.current, text, trimmed, () => channel.submit(trimmed, images))
     } catch (error) {
       reportSendFailure(error)
       return
@@ -2018,7 +2088,7 @@ export function PromptInput({
       // The notices wait for acceptance: a message that could not join the
       // live phase is refused and parked with its reason, and announcing a
       // steer first would contradict that in the same breath.
-      channel.steer(trimmed, images, {
+      withSuggestionDelivery(channel.sessionId, suggestionOrigins.current, text, trimmed, () => channel.steer(trimmed, images, {
         parkForeground: true,
         onAccepted: () => {
           // While an abort is still converging the step boundary this steer
@@ -2030,7 +2100,7 @@ export function PromptInput({
           }
           channel.notify(t('input-interrupted-next'), { timeoutMs: 2500 })
         },
-      })
+      }))
     } catch (error) {
       reportSendFailure(error)
       return
@@ -2049,7 +2119,7 @@ export function PromptInput({
     if (shellImagesUnsupported(trimmed, images)) return
     rememberHistory(trimmed, images)
     try {
-      channel.submit(trimmed, images)
+      withSuggestionDelivery(channel.sessionId, suggestionOrigins.current, text, trimmed, () => channel.submit(trimmed, images))
     } catch (error) {
       reportSendFailure(error)
       return
@@ -2098,7 +2168,7 @@ export function PromptInput({
       text: item.text,
       images: item.images ?? [],
     })
-    setInput(item.text, item.text.length, 'silent')
+    setInput(item.text, item.text.length, 'silent', undefined, { restore: removeSuggestionDelivery(item.id) })
     updateFoldBlock(null)
     setSelectedCommand(0)
     setFileSelected(0)
@@ -2114,7 +2184,7 @@ export function PromptInput({
    * running turn already claimed cannot be withdrawn, and saying so beats
    * pretending it was.
    */
-  const retractRecalledCopy = (text: string): void => {
+  const retractRecalledCopy = (text: string): SuggestionOrigins | undefined => {
     let target: (typeof channel.pending)[number] | undefined
     for (const item of channel.pending) {
       if (item.text === text) target = item
@@ -2125,6 +2195,7 @@ export function PromptInput({
       // there too, or editing and resending drops the panel bodies.
       restageContexts(target.contexts)
       channel.notify(t('input-retracted'), { timeoutMs: 2000 })
+      return removeSuggestionDelivery(target.id)
     } else {
       channel.notify(t('input-cannot-retract'), { color: 'warning', timeoutMs: 2500 })
     }
@@ -2744,6 +2815,57 @@ export function PromptInput({
     }
   }
 
+  const suggestionOwner = `${channel.sessionId}:${resolveBindingGeneration(channel)}`
+  const previousSuggestionOwner = React.useRef(suggestionOwner)
+  const suggestionSnapshot = (includeContext = false): SuggestionSnapshot => {
+    let phase: SuggestionSnapshot['phase'] = 'unknown'
+    if (channel.ready === false && channel.startupFailure !== undefined) phase = 'offline'
+    else if (channel.ready === true) {
+      if (channel.working || channel.cancelPending || channel.pending.length > 0) phase = 'active'
+      else if (channel.rows.some(row => row.kind === 'user' && row.label === undefined)) {
+        const lastTurnRow = channel.rows.findLast(row => ['user', 'assistant', 'interrupt'].includes(row.kind))
+        phase = lastTurnRow?.kind === 'interrupt' || lastTurnRow?.kind === 'user' ? 'interrupted' : 'started'
+      } else if (!channel.rows.some(row => row.kind === 'assistant' || row.kind === 'compact')) phase = 'empty'
+    }
+    if (!suggestionDraftId.current) suggestionDraftId.current = randomUUID()
+    const direct = includeContext ? channel.rows.filter(row => row.kind === 'assistant' || (row.kind === 'user' && row.label === undefined)) : []
+    const previous = direct.findLastIndex(row => row.kind === 'user')
+    return {
+      phase, session: channel.sessionId, draft: suggestionDraftId.current, cwd: channel.cwd,
+      text: valueRef.current, cursor: cursorRef.current,
+      context: direct.slice(Math.max(0, previous)).map(({ kind, text }) => ({ role: kind, text })),
+    }
+  }
+  const suggestionsBlocked = suspended || helpOpen || expanded || overlayOpen || fileOverlayOpen
+    || selectionRef.current !== null || channel.working || channel.cancelPending
+    || value.trimStart().startsWith('/') || value.trimStart().startsWith('!')
+  const lastTranscriptRow = promptSuggestions
+    ? channel.rows.findLast(row => row.kind === 'assistant' || row.kind === 'user' || row.kind === 'interrupt')
+    : undefined
+  const suggestionBoundary = `${suggestionOwner}:${lastTranscriptRow?.id ?? ''}`
+  React.useLayoutEffect(() => {
+    if (!promptSuggestions) return
+    if (previousSuggestionOwner.current !== suggestionOwner) {
+      previousSuggestionOwner.current = suggestionOwner
+      suggestionOrigins.current = NO_ORIGINS
+      suggestionDraftId.current = ''
+      suggestionYank.current = null
+      promptSuggestions.invalidate('session_changed')
+      return
+    }
+    if (suggestionsBlocked) promptSuggestions.invalidate('composer_unavailable')
+    else if (promptSuggestion && !promptSuggestions.current(suggestionSnapshot())) promptSuggestions.invalidate('edited')
+    else if (promptSuggestion) promptSuggestions.displayed(suggestionSnapshot())
+  })
+  React.useEffect(() => {
+    if (!promptSuggestions || suggestionsBlocked || value !== '' || channel.ready !== true
+      || lastAutomaticSuggestion.current === suggestionBoundary) return
+    const snapshot = suggestionSnapshot(true)
+    if (snapshot.phase === 'empty' && !process.env.DSH_TUI_SUGGESTIONS_CODEX) return
+    if (promptSuggestions.request(snapshot, 'auto')) lastAutomaticSuggestion.current = suggestionBoundary
+  }, [suggestionBoundary, suggestionsBlocked, value, channel.ready, promptSuggestions])
+  const visibleSuggestion = !suggestionsBlocked && promptSuggestion && promptSuggestions?.current(suggestionSnapshot())
+
   useInput((input, key, event) => {
     if (selectionActive) return
     // The editor round-trip ends by resuming stdin one microtask before the
@@ -2824,7 +2946,7 @@ export function PromptInput({
      *  active selection is REPLACED by the insert (standard editor
      *  semantics). Returns the insertion offset so callers can derive the
      *  inserted span (paste fold). */
-    const insertAtCaret = (text: string, undo: UndoMode = 'group'): number => {
+    const insertAtCaret = (text: string, undo: UndoMode = 'group', added?: readonly SuggestionSpan[]): number => {
       if (helpOpen) onToggleHelp()
       const sel = selectionRef.current
       const at = sel ? sel.start : cursor
@@ -2833,7 +2955,7 @@ export function PromptInput({
         : value.slice(0, cursor) + text + value.slice(cursor)
       // Replacing a selection is atomic (like deleting one): the replaced span
       // must not fold into the surrounding typed run.
-      setInput(next, at + text.length, sel ? 'step' : undo)
+      setInput(next, at + text.length, sel ? 'step' : undo, undefined, { start: at, end: sel?.end ?? at, ...(added ? { added } : {}) })
       setSelectedCommand(0)
       setFileSelected(0)
       return at
@@ -3233,6 +3355,22 @@ export function PromptInput({
       queueSend(value)
       return
     }
+    if (!suggestionsBlocked && promptSuggestions && key.tab) {
+      const prediction = promptSuggestions.accept(suggestionSnapshot())
+      if (prediction) {
+        insertAtCaret(prediction.text, 'step', [{ start: 0, end: prediction.text.length, source: 0, original: prediction.text, id: prediction.id }])
+        event.stopImmediatePropagation()
+        return
+      }
+    }
+    if (!suggestionsBlocked && promptSuggestions && suggestionIsRequested(input, key)) {
+      const snapshot = suggestionSnapshot(true)
+      if ((snapshot.phase !== 'empty' || process.env.DSH_TUI_SUGGESTIONS_CODEX)
+        && promptSuggestions.request(snapshot, 'manual')) {
+        event.stopImmediatePropagation()
+        return
+      }
+    }
     // Help is a viewport, not prompt history. It deliberately owns every
     // vertical navigation event while visible; otherwise Up/Down silently
     // walk the input history and the clipped command rows remain unreachable.
@@ -3359,6 +3497,8 @@ export function PromptInput({
         historyDraft.current = {
           text: value,
           images: imageRefsFor(value),
+          suggestionOrigins: suggestionOrigins.current,
+          suggestionDraftId: suggestionDraftId.current,
         }
         historyIndex.current = history.current.length - 1
       } else {
@@ -3366,10 +3506,10 @@ export function PromptInput({
       }
       const entry = history.current[historyIndex.current]
       if (entry === undefined) return
-      retractRecalledCopy(entry.text)
+      const recalled = retractRecalledCopy(entry.text)
       updateFoldBlock(null)
       restoreDraftImages(entry)
-      setInput(entry.text, entry.text.length, 'silent')
+      setInput(entry.text, entry.text.length, 'silent', undefined, { restore: recalled ?? NO_ORIGINS })
       return
     }
     if (key.downArrow) {
@@ -3534,7 +3674,17 @@ export function PromptInput({
     }
     if (isMac && key.super && !key.ctrl && input === 'x' && copySelectionNow()) {
       const sel = selectionRef.current
-      if (sel) deleteInputRange(sel.start, sel.end)
+      if (sel) {
+        const spans = cutSuggestionOrigins(suggestionOrigins.current, sel.start, sel.end)
+        suggestionYank.current = spans.length > 0 ? { text: value.slice(sel.start, sel.end), spans } : null
+        deleteInputRange(sel.start, sel.end)
+      }
+      return
+    }
+    if (key.ctrl && !key.super && input === 'y' && suggestionYank.current) {
+      const cut = suggestionYank.current
+      suggestionYank.current = null
+      insertAtCaret(cut.text, 'step', cut.spans)
       return
     }
     if (key.ctrl && !key.super && input === 'a') {
@@ -3563,6 +3713,11 @@ export function PromptInput({
     // Local: Cmd+Z is the draft undo on macOS (upstream leaves Cmd out).
     // Chat consumes Ctrl+Z to close the session, so the same undo answers the
     // terminal's Ctrl+_ byte (0x1f) — the binding the exit branch documents.
+    if (promptSuggestions && key.shift && input.toLowerCase() === 'z'
+      && ((isMac && key.super && !key.ctrl) || (key.ctrl && !key.super))) {
+      undoDraft(true)
+      return
+    }
     if ((isMac && key.super && !key.ctrl && input === 'z') || (key.ctrl && !key.super && input === '_')) {
       undoDraft()
       return
@@ -3596,7 +3751,7 @@ export function PromptInput({
     const vimPushUndo = (): void => {
       const images = imageRefsFor(valueRef.current)
       const evicted = vimUndoRef.current.length >= UNDO_LIMIT ? vimUndoRef.current.shift() : undefined
-      vimUndoRef.current.push({ text: valueRef.current, cursor: cursorRef.current, images })
+      vimUndoRef.current.push({ text: valueRef.current, cursor: cursorRef.current, images, suggestionOrigins: suggestionOrigins.current })
       if (evicted !== undefined) {
         discardUnretainedImages(evicted.images.map(image => image.stageId))
       }
@@ -3732,7 +3887,7 @@ export function PromptInput({
           advanceDraftRevision()
           replaceDraftImages(prev.images)
           updateFoldBlock(null)
-          setInput(prev.text, prev.cursor, 'silent')
+          setInput(prev.text, prev.cursor, 'silent', undefined, { restore: prev.suggestionOrigins ?? NO_ORIGINS })
           setSelectedCommand(0)
           setFileSelected(0)
           return
@@ -3906,7 +4061,7 @@ export function PromptInput({
         : value.slice(0, cursor) + input + value.slice(cursor)
       // Replacing a selection is atomic, exactly like `insertAtCaret`: the
       // replaced span must not fold into the surrounding typed run.
-      setInput(next, at + input.length, sel ? 'step' : 'group')
+      setInput(next, at + input.length, sel ? 'step' : 'group', undefined, { start: at, end: sel?.end ?? at })
       setSelectedCommand(0)
       setFileSelected(0)
     }
@@ -4796,6 +4951,7 @@ export function PromptInput({
 
   return (
     <Box flexDirection="column" marginTop={1}>
+      {visibleSuggestion && <Text dimColor>{t('prompt-suggestion-preview', { text: visibleSuggestion.text })}</Text>}
       {/* 瞬态面板浮层（帮助/队列/补全）：零布局高度、向上覆盖转录尾部，
           帧高不随面板开关涨落——否则帧顶行会被滚进 scrollback 并在关闭
           重绘时二次写入（/model 切换多一份启动画的根因，见 OverlayAbove）。 */}

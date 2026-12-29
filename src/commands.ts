@@ -82,6 +82,7 @@ export const LOCAL_COMMANDS: LocalCommand[] = [
   // Session / environment
   { name: 'context', description: 'Show loaded context details' },
   { name: 'status', description: 'Show session status' },
+  ...(process.env.DSH_TUI_SUGGESTIONS_CLI ? [{ name: 'suggestions', description: 'Inspect composer suggestions' }] : []),
   { name: 'cost', description: 'Show session token usage' },
   { name: 'config', description: 'Show the dsh-tui configuration source' },
   { name: 'reload', description: 'Reload preference files from disk and apply live' },

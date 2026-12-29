@@ -19,6 +19,8 @@
  * channels with a fixed generation apart.
  */
 
+import type { SuggestionOrigins } from '../channel/promptSuggestions.js'
+
 /** One token → staged-image capability pair, in visible order. */
 export type PromptDraftImage = readonly [token: string, stageId: string]
 
@@ -49,6 +51,8 @@ export interface PromptDraftSnapshot {
   readonly vimInsert: boolean
   /** Visible `[Image #N]` token → staged stageId, so images survive the trip. */
   readonly images: readonly PromptDraftImage[]
+  readonly suggestionOrigins?: SuggestionOrigins
+  readonly suggestionDraftId?: string
 }
 
 /**

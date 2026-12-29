@@ -55,6 +55,9 @@ export function HelpMenu({
       <Box>
         <Text dimColor>{t('help-search-history', { key: primaryComboString('history') })}</Text>
       </Box>
+      {chrome.some(command => command.name === 'suggestions') && (
+        <Box><Text dimColor>{t('prompt-suggestion-help')}</Text></Box>
+      )}
       <Box>
         <Text dimColor>{t('help-interrupt')}</Text>
       </Box>
