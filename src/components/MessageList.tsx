@@ -43,6 +43,8 @@ import { useRevealScope } from './revealScope.js'
 import { useRevealVersion } from '../hooks/useRevealVersion.js'
 import { TranscriptImages } from './messages/TranscriptImages.js'
 import { primaryComboString } from '../utils/keymap.js'
+import { AlternateScreenMouseTrackingContext } from '../ink/components/AlternateScreen.js'
+import { isMouseClicksDisabled } from '../utils/fullscreen.js'
 
 /**
  * Transcript rows rendered with the dsh-TUI message layout: user prompts
@@ -1974,6 +1976,30 @@ function ClickableDivider({ title, onClick }: { title: string; onClick?: () => v
   )
 }
 
+function ControllerDivider({ title, action, onAction }: {
+  title: string
+  action: MemoRowProps['rowAction']
+  onAction: MemoRowProps['onRowCommand']
+}): React.ReactNode {
+  const mouseTracking = React.useContext(AlternateScreenMouseTrackingContext)
+  const canClick = mouseTracking && !isMouseClicksDisabled()
+  const command = !canClick && action?.command === 'handoff-rate'
+    ? `/${action.command}${action.input ? ` ${action.input}` : ''}`
+    : undefined
+  return (
+    <>
+      <Box onClick={command === undefined && action !== undefined ? () => onAction?.(action) : undefined}>
+        <Divider title={` ${command === undefined ? title : title.replace(/ · клик — оценить$/u, '')} `} />
+      </Box>
+      {command !== undefined && (
+        <Box paddingLeft={2}>
+          <Text wrap="wrap">{command}</Text>
+        </Box>
+      )}
+    </>
+  )
+}
+
 function TranscriptRow({
   rowId,
   kind,
@@ -2277,22 +2303,20 @@ function TranscriptRow({
           </Box>
         )
       }
-      if (controllerTitle !== undefined) {
+      if (controllerTitle !== undefined || rowAction?.command === 'handoff-rate') {
         return (
           <Box marginTop={1} flexDirection="column" ref={ref}>
-            <Box onClick={rowAction === undefined ? undefined : () => onRowCommand?.(rowAction)}>
-              <Divider title={` ${controllerTitle} `} />
-            </Box>
-            <Box paddingLeft={2} flexDirection="column" onClick={foldClickable ? foldOnClick : undefined}>
-              <Text dimColor>Сообщение Stop-хуков</Text>
-              <Text wrap="wrap">{displayText}</Text>
-            </Box>
+            <ControllerDivider title={controllerTitle ?? displayText} action={rowAction} onAction={onRowCommand} />
+            {controllerTitle !== undefined && (
+              <Box paddingLeft={2} flexDirection="column" onClick={foldClickable ? foldOnClick : undefined}>
+                <Text dimColor>Сообщение Stop-хуков</Text>
+                <Text wrap="wrap">{displayText}</Text>
+              </Box>
+            )}
           </Box>
         )
       }
-      // A row carrying an action (the controller marker) is a control, not a
-      // fold: the click runs the command even when the text is long enough to
-      // fold.
+      // Keep other notice actions ahead of text folding.
       return (
         <Box
           marginTop={1}

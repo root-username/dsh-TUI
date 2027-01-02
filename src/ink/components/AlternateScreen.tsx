@@ -10,6 +10,8 @@ import { TerminalSizeContext } from './TerminalSizeContext.js'
 
 type Props = PropsWithChildren<{ mouseTracking?: boolean }>
 
+export const AlternateScreenMouseTrackingContext = React.createContext(false)
+
 /**
  * Own the alternate buffer and its input modes for the lifetime of this subtree.
  *
@@ -47,5 +49,9 @@ export function AlternateScreen({ children, mouseTracking = true }: Props) {
       logMouseDebug('alt-screen exit', {})
     }
   }, [stdout, write, mouseTracking, adopting])
-  return <Box flexDirection="column" height={size?.rows ?? 24} width="100%" flexShrink={0}>{children}</Box>
+  return (
+    <AlternateScreenMouseTrackingContext.Provider value={write !== null && mouseTracking}>
+      <Box flexDirection="column" height={size?.rows ?? 24} width="100%" flexShrink={0}>{children}</Box>
+    </AlternateScreenMouseTrackingContext.Provider>
+  )
 }

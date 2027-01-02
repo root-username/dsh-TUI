@@ -75,6 +75,15 @@ import {
 } from './promptDraftCache.js'
 export { sanitizeEditableText, sanitizePastedText } from '../utils/inputPaste.js'
 
+function promptMentionAtCaret(text: string, cursor: number): ReturnType<typeof mentionAtCaret> {
+  const mention = mentionAtCaret(text, cursor)
+  if (mention === undefined) return undefined
+  const command = parseCommandName(text)
+  // The controller's event index is reserved from the first @ keystroke.
+  if (command?.name === 'handoff-rate' && /^\s+\d+\s+@\d*\s*$/u.test(command.rawInput)) return undefined
+  return mention
+}
+
 /**
  * Visible text of the session-entry control at the head of the input row:
  * U+2338 APL FUNCTIONAL SYMBOL QUAD COLON plus a separator space.
@@ -1477,7 +1486,7 @@ export function PromptInput({
   // The latest SET values of both lists, for the async merges below.
   const fileMatchesRef = React.useRef(fileMatches)
   const providedMatchesRef = React.useRef(providedMatches)
-  const mention = mentionAtCaret(value, cursor)
+  const mention = promptMentionAtCaret(value, cursor)
   const atTrigger = mention !== undefined
   const fileRequestId = React.useRef(0)
   const providedRequestId = React.useRef(0)
@@ -1836,12 +1845,12 @@ export function PromptInput({
    */
   const acceptFile = (candidate: MentionCandidate): boolean => {
     if (!mention) return false
+    const text = valueRef.current
+    const liveMention = promptMentionAtCaret(text, cursorRef.current)
+    if (liveMention === undefined || liveMention.query !== mention.query) return false
     if (candidate.kind === 'provided') {
       // A provider row is plain text: it replaces the whole `@query` token
       // and is never resolved as a path at submit time.
-      const text = valueRef.current
-      const liveMention = mentionAtCaret(text, cursorRef.current)
-      if (liveMention === undefined || liveMention.query !== mention.query) return false
       const insert = `${candidate.insertText} `
       const next = text.slice(0, liveMention.start) + insert + text.slice(liveMention.end)
       setInput(next, liveMention.start + insert.length, 'step')
@@ -1852,10 +1861,10 @@ export function PromptInput({
     const body = /\s/.test(file) ? `@"${file}"` : `@${file}`
     // A typed `#L12-14` suffix rides along AFTER the completed body (before
     // the trailing space) — quoting a whitespace path must not detach it.
-    const suffix = mention.pathEnd === undefined ? '' : value.slice(mention.pathEnd, mention.end)
+    const suffix = liveMention.pathEnd === undefined ? '' : text.slice(liveMention.pathEnd, liveMention.end)
     const insert = candidate.kind === 'directory' ? `${body}${suffix}` : `${body}${suffix} `
-    const next = value.slice(0, mention.start) + insert + value.slice(mention.end)
-    setInput(next, mention.start + insert.length, 'step')
+    const next = text.slice(0, liveMention.start) + insert + text.slice(liveMention.end)
+    setInput(next, liveMention.start + insert.length, 'step')
     setFileSelected(0)
     return true
   }
@@ -2614,7 +2623,7 @@ export function PromptInput({
         refreshCommandMenu(tick => tick + 1)
         return true
       }
-      const currentMention = mentionAtCaret(current, cursorRef.current)
+      const currentMention = promptMentionAtCaret(current, cursorRef.current)
       if (currentMention !== undefined && mentionMatches.length > 0 && !fileMenuDismissed(currentMention.start)) {
         // An edit sequence makes the dismissal token-local and resets it
         // on the next text edit, including one in the same stdin batch.
