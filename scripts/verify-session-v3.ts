@@ -65,7 +65,7 @@ function projection(s: Session) {
     agent: () => ({ session: s }) as never, rowIds: { value: 0 }, resetContextWarning: noop,
     pendingTaskDescriptions: [], jobs: { onOutputSeen: noop, onStarted: noop },
     inputConvergence: { cancelInFlight: false }, checkContextWarning: noop, notify: noop,
-    attachments: noop,
+    attachments: noop, selectionAttached: noop,
   })
   let revision = 0
   let index = 0
@@ -275,6 +275,59 @@ try {
     assert.deepEqual(transcript(replay.state.rows), transcript(p.state.rows), 'controller transcript survives replay')
   }
   console.log('PASS hard, soft and obligation controller markers on live and replay')
+
+  {
+    const s = session('presented-controller-markers')
+    const p = projection(s)
+    const hook = { kind: 'hooks-claude-code' } as const
+    const render = (source: Parameters<typeof createUserMessage>[0]['source'], ...parts: string[]) => {
+      const message = createUserMessage({ content: parts.map(text => ({ type: 'text', text })), source })
+      const event = s.append('user/message', message, { surfaceOp: 'append' })
+      p.projector.renderEvent(event)
+      const row = p.state.rows.at(-1)!
+      assert.equal(row.seq, event.seq, 'the row keeps the original event sequence')
+      return row
+    }
+    const deepseek = 'DeepSeek №8 · MISSED_ACTION · 90%'
+    const local = 'Локальная сверка №8 · DUMB_QUESTION · 100%'
+    const hint = 'DeepSeek №9 · SHELVED · 0% · рекомендация'
+    const legacy = 'HANDOFF CONTROL #12 (hook stop-handoff-control, verdict MISSED_ACTION, confidence 0.9):'
+    const body = '\n\nCheck the fixture.\n\n  Keep the indentation.  \n'
+    const withQuote = `${deepseek}${body}Quoted legacy heading: ${legacy}\n`
+    const decorated = withQuote.replace('MISSED_ACTION', '\x1b]8;;file:///fixture\x1b\\\x1b[1mMISSED_ACTION\x1b[0m\x1b]8;;\x1b\\')
+      .replaceAll('\n', '\r\n') + '\x07'
+    const hard = render(hook, decorated)
+    const checkedLocally = render(hook, local + body)
+    const recommendation = render(hook, hint + body)
+    for (const [row, number, verdict, expectedBody] of [
+      [hard, 8, 'MISSED_ACTION 90%', withQuote],
+      [checkedLocally, 8, 'DUMB_QUESTION 100%', local + body],
+      [recommendation, 9, 'SHELVED 0%', hint + body],
+    ] as const) {
+      assert.deepEqual(row.action, { command: 'handoff-rate', input: `${number} @${row.seq}` }, 'the marker addresses its own event')
+      assert.ok(row.controllerTitle?.includes(verdict), 'the marker retains the written confidence')
+      assert.equal(row.text, expectedBody, 'the marker keeps the delivered body')
+    }
+    assert.notEqual(hard.seq, checkedLocally.seq, 'one controller number can address two different events')
+
+    const foreign = render({ kind: 'tool-jobs' } as never, deepseek + body)
+    const user = render({ kind: 'user' }, deepseek + body)
+    const multiple = render(hook, deepseek + body, 'Another text block.')
+    for (const row of [foreign, user, multiple, ...[
+      `Quote: ${deepseek}`, `Quote:\n${deepseek}`, ` ${deepseek}`, `${deepseek} extra text`,
+      deepseek.replace('90%', '101%'), deepseek.replace('90%', '-1%'), deepseek.replace('90%', '090%'),
+      deepseek.replace('90%', '90.5%'), deepseek.replace('90%', '90'), `${hint} extra text`,
+    ].map(header => render(hook, header + body))]) {
+      assert.equal(row.action, undefined, `unrelated text cannot open a rating: ${row.text}`)
+      assert.equal(row.controllerTitle, undefined)
+    }
+
+    const replay = projection(s)
+    replay.projector.replayEvents(s.snapshotEvents())
+    const transcript = (rows: typeof p.state.rows) => rows.map(({ fresh: _fresh, ...row }) => row)
+    assert.deepEqual(transcript(replay.state.rows), transcript(p.state.rows), 'presented controller rows retain their body and action in replay')
+  }
+  console.log('PASS presented controller marker bodies and exact rating targets on live and replay')
 
   {
     const s = session('child-stream')

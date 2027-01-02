@@ -945,6 +945,7 @@ export function createChannelProjection(state: ProjectionState, deps: ChannelPro
       const delivered = event.label === 'dsh-hook' && event.blocks.length === 1 && hookBlock?.type === 'text' && hookBlock.text !== undefined
         ? stripAnsi(hookBlock.text).replace(/\r\n/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '')
         : undefined
+      const presented = /^(?:DeepSeek|Локальная сверка) №(\d+) · ([A-Z][A-Z_]*) · ((?:100|[1-9]?\d)%)( · рекомендация)?(?=\n|$)/.exec(delivered ?? '')
       const plain = (delivered ?? event.text.replace(/\x1b\][^\x1b]*\x1b\\/g, '').replace(/\x1b\[[\d;]*m/g, '')).trim()
       const blockRu = 'КОНТРОЛЬ СДАЧИ ХОДА №(\\d+) \\(hook stop-handoff-control(?:-dsh)?, вердикт (\\w+), уверенность ([\\d.]+)'
       const blockEn = 'HANDOFF CONTROL #(\\d+) \\(hook stop-handoff-control(?:-dsh)?, verdict (\\w+), confidence ([\\d.]+)'
@@ -958,7 +959,9 @@ export function createChannelProjection(state: ProjectionState, deps: ChannelPro
         { kind: 'block', source: blockEn, anchored: false },
       ]
       let hit: { kind: 'block' | 'hint' | 'obligation'; match: RegExpExecArray; anchored: boolean } | undefined
+      if (presented !== null) hit = { kind: presented[4] === undefined ? 'block' : 'hint', match: presented, anchored: true }
       for (const mark of marks) {
+        if (hit !== undefined) break
         const match = new RegExp(mark.source).exec(plain)
         if (match === null) continue
         hit = { kind: mark.kind, match, anchored: mark.anchored }
